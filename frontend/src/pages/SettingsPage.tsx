@@ -9,7 +9,7 @@ import { Actions, Card, FormRow, Notice } from '../shared/components/PagePrimiti
 import { ConfirmBar } from '../components/ConfirmBar';
 import { AiModelConfigPanel } from '../components/AiModelConfigPanel';
 import { redactionLabel } from '../privacyLabels';
-import { getStoredTheme, applyTheme, persistTheme, systemTheme, type Theme } from '../theme';
+import { getStoredTheme, applyTheme, persistTheme, DEFAULT_THEME, type Theme } from '../theme';
 
 type PolicyDraft = {
   first_follow_up_delay_hours: number;
@@ -23,7 +23,7 @@ export function SettingsPage() {
   const rawSection = searchParams.get('section');
   const section: SettingsSection | null = isSettingsSection(rawSection) ? rawSection : null;
   const show = (key: SettingsSection) => !section || SECTION_ANCHOR[key] === SECTION_ANCHOR[section];
-  const [theme, setTheme] = useState<Theme>(() => getStoredTheme() ?? systemTheme());
+  const [theme, setTheme] = useState<Theme>(() => getStoredTheme() ?? DEFAULT_THEME);
   const routing = useAsync(() => backend.ai.getRouting(), []);
   const [routingDraft, setRoutingDraft] = useState<Record<string, string> | null>(null);
   const [savingRouting, setSavingRouting] = useState(false);

@@ -1,9 +1,13 @@
-/* ICA Personal — design system (dark, token-driven).
+/* ICA Personal / RICA Workspace R2.0 — design system (light-first, token-driven).
  *
  * Every class that pages and tests rely on keeps its name and semantics; this
  * file upgrades the visual system on top of them: surface layers, a real type
  * scale, spaced rhythm, soft-filled badges, tactile controls. Utilities at the
  * bottom replace the old inline `style={{ marginTop: N }}` patches.
+ *
+ * R2.0 (IMPL-ICA-UIR2-PHASE1-R1.0): the light palette (proposal §5.1) is now
+ * the `:root` base; dark theme values are preserved unchanged under
+ * `[data-theme='dark']`. Class names and selector semantics are untouched.
  *
  * UI 2.0 tokens are additive (`--ds-*` only); existing selectors keep their
  * current values until each page is migrated in a later batch.
@@ -11,7 +15,66 @@
 @import "./shared/design-system/tokens/index.css";
 
 :root {
-  /* surfaces: base < subtle < raised < hover */
+  /* surfaces: base < subtle < raised < hover（R2.0 浅色基底，提案 §5.1） */
+  --bg: #f8fafc;
+  --bg-subtle: #f1f5f9;
+  --bg-raised: #ffffff;
+  --bg-hover: #e2e8f0;
+  --border: #d3dce6;
+  --border-soft: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-faint: #94a3b8;
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-dim: #dbe8fb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --success: #177d58;
+  --success-soft: rgba(23, 125, 88, 0.1);
+  --warning: #9a6a10;
+  --warning-soft: rgba(154, 106, 16, 0.1);
+  --danger: #bb4a36;
+  --danger-soft: rgba(187, 74, 54, 0.1);
+  /* 徽章/状态行的描边与文字色（浅填充配色的另一半） */
+  --ok-border: rgba(23, 125, 88, 0.35);
+  --ok-text: #157a55;
+  --warn-border: rgba(154, 106, 16, 0.35);
+  --warn-text: #8a6412;
+  --bad-border: rgba(187, 74, 54, 0.35);
+  --bad-text: #b34936;
+  /* 控件级语义色：输入底、强调按钮、危险按钮、状态框 */
+  --bg-input: #fbfcfe;
+  --border-strong: #b9bfca;
+  --accent-border: #9dbfef;
+  --accent-hover: #1d4ed8;
+  --accent-primary-bg: #2563eb;
+  --on-accent: #ffffff;
+  --danger-border: #ddb0a7;
+  --danger-border-hover: #c98d80;
+  --error-bg: #fbeae7;
+  --error-border: #e7b3aa;
+  --notice-bg: #e7f4ef;
+  --notice-border: #b3dcca;
+  --warning-bg: #faf3e2;
+  --warning-border: #e0cb96;
+  --scrollbar-thumb: #c3c9d4;
+  --scrollbar-thumb-hover: #adb5c2;
+  --login-glow: rgba(37, 99, 235, 0.1);
+  --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.12);
+  --radius-s: 6px;
+  --radius: 10px;
+  --radius-l: 12px;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  color-scheme: light;
+  font-family: Inter, "Noto Sans SC", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 深色主题：只覆写令牌（沿用 R1 深色值），所有组件规则直接继承（html[data-theme='dark']）。 */
+:root[data-theme='dark'] {
   --bg: #0c0e12;
   --bg-subtle: #0f1116;
   --bg-raised: #14161d;
@@ -31,14 +94,12 @@
   --warning-soft: rgba(224, 179, 65, 0.12);
   --danger: #e5715f;
   --danger-soft: rgba(229, 113, 95, 0.12);
-  /* 徽章/状态行的描边与文字色（浅填充配色的另一半） */
   --ok-border: rgba(78, 201, 160, 0.35);
   --ok-text: #63d2a8;
   --warn-border: rgba(224, 179, 65, 0.35);
   --warn-text: #e6c063;
   --bad-border: rgba(229, 113, 95, 0.35);
   --bad-text: #ec8574;
-  /* 控件级语义色：输入底、强调按钮、危险按钮、状态框 */
   --bg-input: #0a0c10;
   --border-strong: #3a4150;
   --accent-border: #3f65a8;
@@ -57,65 +118,8 @@
   --scrollbar-thumb-hover: #333b49;
   --login-glow: rgba(37, 64, 107, 0.25);
   --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.4);
-  --radius-s: 6px;
-  --radius: 10px;
-  --radius-l: 12px;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.02);
   color-scheme: dark;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* 浅色主题：只覆写令牌，所有组件规则直接继承（html[data-theme='light']）。 */
-:root[data-theme='light'] {
-  --bg: #f4f5f8;
-  --bg-subtle: #eef0f4;
-  --bg-raised: #ffffff;
-  --bg-hover: #e8eaf0;
-  --border: #d5d9e1;
-  --border-soft: #e2e5eb;
-  --text: #1a1e26;
-  --text-muted: #565e6d;
-  --text-faint: #8a91a2;
-  --accent: #2563c9;
-  --accent-strong: #1d4fa8;
-  --accent-dim: #dbe8fb;
-  --accent-soft: rgba(37, 99, 201, 0.1);
-  --success: #177d58;
-  --success-soft: rgba(23, 125, 88, 0.1);
-  --warning: #9a6a10;
-  --warning-soft: rgba(154, 106, 16, 0.1);
-  --danger: #bb4a36;
-  --danger-soft: rgba(187, 74, 54, 0.1);
-  --ok-border: rgba(23, 125, 88, 0.35);
-  --ok-text: #157a55;
-  --warn-border: rgba(154, 106, 16, 0.35);
-  --warn-text: #8a6412;
-  --bad-border: rgba(187, 74, 54, 0.35);
-  --bad-text: #b34936;
-  --bg-input: #fbfcfe;
-  --border-strong: #b9bfca;
-  --accent-border: #9dbfef;
-  --accent-hover: #1d4fa8;
-  --accent-primary-bg: #2563c9;
-  --on-accent: #ffffff;
-  --danger-border: #ddb0a7;
-  --danger-border-hover: #c98d80;
-  --error-bg: #fbeae7;
-  --error-border: #e7b3aa;
-  --notice-bg: #e7f4ef;
-  --notice-border: #b3dcca;
-  --warning-bg: #faf3e2;
-  --warning-border: #e0cb96;
-  --scrollbar-thumb: #c3c9d4;
-  --scrollbar-thumb-hover: #adb5c2;
-  --login-glow: rgba(37, 99, 201, 0.1);
-  --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.12);
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  color-scheme: light;
 }
 
 * {
@@ -808,7 +812,7 @@ ul.plain li {
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
 }
 

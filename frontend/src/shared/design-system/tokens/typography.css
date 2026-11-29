@@ -1,7 +1,9 @@
-/* UI 2.0 type scale (方案 §5.3). Values are CSS variables only; no selector
- * overrides, so current pages/tests are unaffected. */
+/* R2.0 type stack (IMPL-ICA-UIR2-PHASE1-R1.0): Inter + Noto Sans SC, local
+ * fonts first with system fallback — no webfont downloads. */
 :root {
-  --ds-font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --ds-font-family: "Inter", "Noto Sans SC", system-ui, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --ds-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --ds-font-title: 26px;
   --ds-font-section: 18px;
   --ds-font-card: 16px;
