@@ -65,6 +65,8 @@ export function subscribePositionChanged(handler: Handler): () => void {
  */
 export function positionChanged(payload: PositionChangedPayload): void {
   if (isTauri) return;
+  // Snapshot: a handler may unsubscribe during emit.
+  // oxlint-disable-next-line unicorn/no-useless-spread
   for (const handler of [...localHandlers]) handler(payload);
 }
 

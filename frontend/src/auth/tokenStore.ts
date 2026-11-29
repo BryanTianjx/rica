@@ -1,14 +1,24 @@
 /**
  * V2.0 阶段 B: token storage.
  *
- * Access + refresh tokens live in localStorage so a page reload keeps the
- * session. The backend shortens the access token's life (default 15 min) and
- * the refresh token (default 7 days) is what the API layer uses to silently
- * re-authenticate on a 401.
+ * AUDIT remediation: both tokens live in sessionStorage, not localStorage.
+ * localStorage persists forever and survives every script injection into the
+ * page — a leaked refresh token (default 7 days) is a long-lived replay
+ * credential. sessionStorage keeps the session across a reload (the auth
+ * context's startup recovery re-enters `authenticated` through
+ * /auth/me → refresh exactly as before) but ends with the tab: closing the
+ * window destroys the refresh token, and a 7-day replay credential no longer
+ * sits on disk. The access token's 15-minute life bounds what an injected
+ * script can reach either way.
+ *
+ * The API layer silently re-authenticates on a 401 with the refresh token.
  */
 
 const ACCESS_KEY = 'ica.access_token';
 const REFRESH_KEY = 'ica.refresh_token';
+/** The pre-remediation key names, cleared once so old installs start clean. */
+const ICA_LEGACY_ACCESS_KEY = 'ica.access_token';
+const ICA_LEGACY_REFRESH_KEY = 'ica.refresh_token';
 
 /** Subscribers notified when the session is irrecoverably gone. */
 type SessionExpiredCallback = () => void;
@@ -37,6 +47,10 @@ export function onSessionExpired(cb: SessionExpiredCallback): () => void {
  * escalates to "session expired".
  */
 export function notifySessionExpired(): void {
+  // Snapshot before iterating: a subscriber may unsubscribe (or subscribe)
+  // while the notification loop runs — oxlint-disable-next-line because the
+  // copy is the point, not an accident.
+  // oxlint-disable-next-line unicorn/no-useless-spread
   for (const cb of [...sessionExpiredSubscribers]) {
     try {
       cb();
@@ -47,19 +61,23 @@ export function notifySessionExpired(): void {
 }
 
 export function getAccessToken(): string | null {
-  return localStorage.getItem(ACCESS_KEY);
+  return sessionStorage.getItem(ACCESS_KEY);
 }
 
 export function getRefreshToken(): string | null {
-  return localStorage.getItem(REFRESH_KEY);
+  return sessionStorage.getItem(REFRESH_KEY);
 }
 
 export function setTokens(accessToken: string, refreshToken: string): void {
-  localStorage.setItem(ACCESS_KEY, accessToken);
-  localStorage.setItem(REFRESH_KEY, refreshToken);
+  sessionStorage.setItem(ACCESS_KEY, accessToken);
+  sessionStorage.setItem(REFRESH_KEY, refreshToken);
 }
 
 export function clearTokens(): void {
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  sessionStorage.removeItem(ACCESS_KEY);
+  sessionStorage.removeItem(REFRESH_KEY);
+  // Leftovers from the localStorage era must not resurrect a session the
+  // user believes is gone (the keys were `localStorage`-only before).
+  localStorage.removeItem(ICA_LEGACY_ACCESS_KEY);
+  localStorage.removeItem(ICA_LEGACY_REFRESH_KEY);
 }

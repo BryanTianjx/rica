@@ -10,6 +10,10 @@ import {
 
 describe('tokenStore', () => {
   beforeEach(() => {
+    // AUDIT remediation: tokens live in sessionStorage (tab-scoped), so every
+    // test resets BOTH storages — a leftover localStorage token from the
+    // pre-remediation era must not leak between cases either.
+    sessionStorage.clear();
     localStorage.clear();
   });
 
@@ -31,11 +35,23 @@ describe('tokenStore', () => {
     expect(getRefreshToken()).toBeNull();
   });
 
-  it('persists across a reload (localStorage survives remount)', () => {
+  it('persists across a reload (sessionStorage survives remount)', () => {
     setTokens('access-abc', 'refresh-def');
     // Simulate a page reload by reading straight from storage.
-    expect(localStorage.getItem('ica.access_token')).toBe('access-abc');
-    expect(localStorage.getItem('ica.refresh_token')).toBe('refresh-def');
+    expect(sessionStorage.getItem('ica.access_token')).toBe('access-abc');
+    expect(sessionStorage.getItem('ica.refresh_token')).toBe('refresh-def');
+    // Nothing lands in localStorage: it survives script injection forever,
+    // which is exactly what the remediation removed.
+    expect(localStorage.getItem('ica.access_token')).toBeNull();
+    expect(localStorage.getItem('ica.refresh_token')).toBeNull();
+  });
+
+  it('clearTokens sweeps the pre-remediation localStorage keys', () => {
+    localStorage.setItem('ica.access_token', 'stale');
+    localStorage.setItem('ica.refresh_token', 'stale');
+    clearTokens();
+    expect(localStorage.getItem('ica.access_token')).toBeNull();
+    expect(localStorage.getItem('ica.refresh_token')).toBeNull();
   });
 
   it('notifies subscribers when the session expires', () => {

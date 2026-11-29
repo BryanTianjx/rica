@@ -29,6 +29,9 @@ function bearer(init?: RequestInit): string | null {
 
 describe('api client — SEC-03 refresh single-flight', () => {
   beforeEach(() => {
+    // Tokens live in sessionStorage since the storage remediation; a leftover
+    // pair from a previous case must not leak into the next one.
+    sessionStorage.clear();
     localStorage.clear();
     vi.unstubAllGlobals();
   });

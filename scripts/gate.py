@@ -377,6 +377,23 @@ def build_stages(args: argparse.Namespace, env: dict[str, str]) -> list[dict]:
         else:
             stages.append(skip_stage("frontend_test", "npm not installed.", blocked=True))
 
+    # AUDIT remediation: the ui-reuse gate joins the default pipeline. `--strict`
+    # fails on ANY red check (the frozen r5 baseline is all-green), so a UI
+    # regression cannot silently pass because a frozen red value moved.
+    if wanted("frontend_ui_reuse"):
+        if executable("node"):
+            stages.append(
+                run_stage(
+                    "frontend_ui_reuse",
+                    [command_path("node"), "scripts/check-ui-reuse.mjs", "--strict"],
+                    cwd=FRONTEND,
+                    env=env,
+                    detail="C1-C8 strict; frozen r5 baseline is all-green",
+                )
+            )
+        else:
+            stages.append(skip_stage("frontend_ui_reuse", "node not installed.", blocked=True))
+
     # ---- Tauri host: syntax check always, build only when libs exist ----
     if wanted("tauri_syntax"):
         sources = sorted(glob.glob(str(TAURI_HOST / "src" / "*.rs")))
