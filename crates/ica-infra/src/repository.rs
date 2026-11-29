@@ -183,31 +183,6 @@ pub(crate) async fn find_position_by_id(
     Ok(rows.pop())
 }
 
-/// SEC-04-B/C: true only when the row exists inside the caller's scope. An
-/// out-of-scope row is treated as missing by scoped mutations as well as reads.
-async fn scoped_position_exists(
-    pool: &sqlx::SqlitePool,
-    id: &str,
-    scope: &Scope,
-) -> Result<bool, RepositoryError> {
-    let sql = if scope.is_admin {
-        "SELECT 1 FROM positions WHERE id = ? AND tenant_id = ?".to_string()
-    } else {
-        "SELECT 1 FROM positions WHERE id = ? AND tenant_id = ? AND owner_id = ?".to_string()
-    };
-    let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.to_owned()))
-        .bind(id)
-        .bind(&scope.tenant_id);
-    if !scope.is_admin {
-        query = query.bind(&scope.actor_id);
-    }
-    Ok(query
-        .fetch_optional(pool)
-        .await
-        .map_err(repo_error)?
-        .is_some())
-}
-
 #[async_trait]
 impl PositionRepository for SqliteStore {
     async fn list(&self, filter: PositionFilter) -> Result<Vec<Position>, RepositoryError> {
@@ -221,6 +196,13 @@ impl PositionRepository for SqliteStore {
     /// large table is never read into memory to serve page 1. Same filter, same
     /// `ORDER BY`, so `items`, `total` and `has_more` are identical to the
     /// in-memory slice the baseline performs.
+    ///
+    /// Known difference (audit note, accepted): COUNT and the window are two
+    /// statements without a shared read snapshot, so under a concurrent write
+    /// `total` can disagree with `items`/`has_more` for one request. The
+    /// baseline slices one in-memory Vec, which is snapshot-consistent by
+    /// construction. Impact is a flickering pager, not corruption; wrapping
+    /// both statements in one read transaction is the fix if it ever matters.
     async fn page(
         &self,
         filter: PositionFilter,
@@ -372,7 +354,8 @@ impl PositionRepository for SqliteStore {
                 "position",
                 &id,
                 format!("Created position '{}'", new.name),
-            ),
+            )
+            .with_actor(&scope.actor_id, &scope.tenant_id),
         )
         .await
         .map_err(repo_error)?;
@@ -392,15 +375,58 @@ impl PositionRepository for SqliteStore {
         id: &str,
         patch: PositionPatch,
     ) -> Result<Option<Position>, RepositoryError> {
+        self.update_position_inner(id, patch, None).await
+    }
+
+    /// Delete a row and audit it. The audit summary names the row, so the value
+    /// is read before the delete and the event is written in the same
+    /// transaction — a candidate that pointed here keeps its row (FK SET NULL).
+    async fn delete(&self, id: &str) -> Result<bool, RepositoryError> {
+        self.delete_position_inner(id, None).await
+    }
+
+    async fn update_scoped(
+        &self,
+        id: &str,
+        patch: PositionPatch,
+        scope: &Scope,
+    ) -> Result<Option<Position>, RepositoryError> {
+        self.update_position_inner(id, patch, Some(scope)).await
+    }
+
+    async fn delete_scoped(&self, id: &str, scope: &Scope) -> Result<bool, RepositoryError> {
+        self.delete_position_inner(id, Some(scope)).await
+    }
+}
+
+impl SqliteStore {
+    /// Shared update body. When `actor` is `Some`, the in-transaction read
+    /// carries the scope predicates, so authorization and the write share one
+    /// transaction — a row concurrently moved out of scope is simply not
+    /// found — and the audit event is stamped with the acting identity.
+    async fn update_position_inner(
+        &self,
+        id: &str,
+        patch: PositionPatch,
+        actor: Option<&Scope>,
+    ) -> Result<Option<Position>, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
 
-        let existing = sqlx::query_as::<_, PositionRow>(sqlx::AssertSqlSafe(format!(
-            "{SELECT_COLUMNS} WHERE p.id = ?"
-        )))
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(repo_error)?;
+        let mut read_sql = format!("{SELECT_COLUMNS} WHERE p.id = ?");
+        if actor.is_some() {
+            read_sql.push_str(" AND p.tenant_id = ?");
+        }
+        if actor.map(|scope| !scope.is_admin).unwrap_or(false) {
+            read_sql.push_str(" AND p.owner_id = ?");
+        }
+        let mut read = sqlx::query_as::<_, PositionRow>(sqlx::AssertSqlSafe(read_sql)).bind(id);
+        if let Some(scope) = actor {
+            read = read.bind(&scope.tenant_id);
+            if !scope.is_admin {
+                read = read.bind(&scope.actor_id);
+            }
+        }
+        let existing = read.fetch_optional(&mut *tx).await.map_err(repo_error)?;
         let Some(row) = existing else {
             tx.rollback().await.map_err(repo_error)?;
             return Ok(None);
@@ -469,29 +495,48 @@ impl PositionRepository for SqliteStore {
         .await
         .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "position.updated",
-                "position",
-                id,
-                format!("Updated position '{name}'"),
-            ),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new(
+            "position.updated",
+            "position",
+            id,
+            format!("Updated position '{name}'"),
+        );
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
-        self.find(id).await
+        match actor {
+            Some(scope) => self.find_scoped(id, scope).await,
+            None => self.find(id).await,
+        }
     }
 
-    /// Delete a row and audit it. The audit summary names the row, so the value
-    /// is read before the delete and the event is written in the same
-    /// transaction — a candidate that pointed here keeps its row (FK SET NULL).
-    async fn delete(&self, id: &str) -> Result<bool, RepositoryError> {
+    /// Shared delete body; the same in-transaction scope strategy as
+    /// [`SqliteStore::update_position_inner`].
+    async fn delete_position_inner(
+        &self,
+        id: &str,
+        actor: Option<&Scope>,
+    ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
-        let name: Option<String> = sqlx::query_scalar("SELECT name FROM positions WHERE id = ?")
-            .bind(id)
+
+        let mut name_sql = "SELECT name FROM positions WHERE id = ?".to_string();
+        if actor.is_some() {
+            name_sql.push_str(" AND tenant_id = ?");
+        }
+        if actor.map(|scope| !scope.is_admin).unwrap_or(false) {
+            name_sql.push_str(" AND owner_id = ?");
+        }
+        let mut name_read = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(name_sql)).bind(id);
+        if let Some(scope) = actor {
+            name_read = name_read.bind(&scope.tenant_id);
+            if !scope.is_admin {
+                name_read = name_read.bind(&scope.actor_id);
+            }
+        }
+        let name: Option<String> = name_read
             .fetch_optional(&mut *tx)
             .await
             .map_err(repo_error)?;
@@ -527,37 +572,17 @@ impl PositionRepository for SqliteStore {
             .execute(&mut *tx)
             .await
             .map_err(repo_error)?;
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "position.deleted",
-                "position",
-                id,
-                format!("Deleted position '{name}'"),
-            ),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new(
+            "position.deleted",
+            "position",
+            id,
+            format!("Deleted position '{name}'"),
+        );
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
         Ok(true)
-    }
-
-    async fn update_scoped(
-        &self,
-        id: &str,
-        patch: PositionPatch,
-        scope: &Scope,
-    ) -> Result<Option<Position>, RepositoryError> {
-        if !scoped_position_exists(self.pool(), id, scope).await? {
-            return Ok(None);
-        }
-        self.update(id, patch).await
-    }
-
-    async fn delete_scoped(&self, id: &str, scope: &Scope) -> Result<bool, RepositoryError> {
-        if !scoped_position_exists(self.pool(), id, scope).await? {
-            return Ok(false);
-        }
-        self.delete(id).await
     }
 }

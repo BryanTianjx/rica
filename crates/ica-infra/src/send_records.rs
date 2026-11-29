@@ -240,25 +240,24 @@ impl SqliteStore {
         insert_send_record(&mut tx, &id, &new, &sent_at, &now, owner_id, tenant_id)
             .await
             .map_err(repo_error)?;
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "send.recorded",
-                "send_record",
-                &id,
-                format!("Recorded manual send with status '{status}'"),
-            )
-            .with_metadata(json!({
-                "candidate_id": new.candidate_id,
-                "task_id": new.task_id,
-                "draft_id": new.draft_id,
-                "channel": new.channel,
-                "status": status,
-                "indicates_contact": new.status.indicates_contact(),
-            })),
+        let mut entry = AuditEntry::new(
+            "send.recorded",
+            "send_record",
+            &id,
+            format!("Recorded manual send with status '{status}'"),
         )
-        .await
-        .map_err(repo_error)?;
+        .with_metadata(json!({
+            "candidate_id": new.candidate_id,
+            "task_id": new.task_id,
+            "draft_id": new.draft_id,
+            "channel": new.channel,
+            "status": status,
+            "indicates_contact": new.status.indicates_contact(),
+        }));
+        if let Some(scope) = scope {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
         Ok(SendRecord {

@@ -266,6 +266,48 @@ impl CandidateRepository for SqliteStore {
         id: &str,
         patch: CandidatePatch,
     ) -> Result<Option<Candidate>, RepositoryError> {
+        self.update_candidate_inner(id, patch, None).await
+    }
+
+    async fn delete(&self, id: &str) -> Result<bool, RepositoryError> {
+        self.delete_candidate_inner(id, None).await
+    }
+
+    /// SEC-04 remediation: validate the row is in scope before delegating to
+    /// the shared update. The guard and the write are in one adapter call from
+    /// the use case's point of view; a concurrent re-assignment is not a
+    /// supported Local-mode workflow.
+    async fn update_scoped(
+        &self,
+        id: &str,
+        patch: CandidatePatch,
+        scope: &Scope,
+    ) -> Result<Option<Candidate>, RepositoryError> {
+        self.update_candidate_inner(id, patch, Some(scope)).await
+    }
+
+    /// SEC-04 remediation: delete only a row inside the caller's scope —
+    /// the scope predicates ride in the DELETE's WHERE clause (see
+    /// [`SqliteStore::delete_candidate_inner`]). Overriding the trait's
+    /// fall-back default is load-bearing: the default delegates to the
+    /// UNscoped [`Self::delete`], which would let another tenant delete.
+    async fn delete_scoped(&self, id: &str, scope: &Scope) -> Result<bool, RepositoryError> {
+        self.delete_candidate_inner(id, Some(scope)).await
+    }
+}
+
+impl SqliteStore {
+    /// Shared update body for Local and authenticated mode. When `actor` is
+    /// `Some`, the UPDATE's WHERE clause carries the scope predicates (tenant,
+    /// plus owner for non-admins), so a row concurrently moved out of scope
+    /// matches zero rows instead of being written after a check-then-act
+    /// window — and the audit event is stamped with the acting identity.
+    async fn update_candidate_inner(
+        &self,
+        id: &str,
+        patch: CandidatePatch,
+        actor: Option<&Scope>,
+    ) -> Result<Option<Candidate>, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
         let existing = sqlx::query_as::<_, CandidateRow>(sqlx::AssertSqlSafe(format!(
             "{SELECT_COLUMNS} WHERE c.id = ?"
@@ -317,99 +359,105 @@ impl CandidateRepository for SqliteStore {
         };
         let now = to_sql_timestamp(&Utc::now());
 
-        sqlx::query(concat!(
+        // Only constant predicate fragments are appended — the scope values
+        // themselves are bound parameters.
+        let mut sql = concat!(
             "UPDATE candidates SET name = ?, source = ?, position_id = ?, experience_summary = ?,",
             " skill_summary = ?, expected_salary = ?, expected_location = ?, job_intention = ?,",
-            " status = ?, notes = ?, archived = ?, updated_at = ? WHERE id = ?"
-        ))
-        .bind(&name)
-        .bind(&source)
-        .bind(&position_id)
-        .bind(&experience_summary)
-        .bind(&skill_summary)
-        .bind(&expected_salary)
-        .bind(&expected_location)
-        .bind(&job_intention)
-        .bind(status.as_str())
-        .bind(&notes)
-        .bind(i64::from(archived))
-        .bind(&now)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(repo_error)?;
-
-        insert_audit(
-            &mut tx,
-            AuditEntry::new("candidate.updated", "candidate", id, "Updated candidate"),
+            " status = ?, notes = ?, archived = ?, updated_at = ? WHERE id = ?",
         )
-        .await
-        .map_err(repo_error)?;
+        .to_string();
+        if actor.is_some() {
+            sql.push_str(" AND tenant_id = ?");
+        }
+        if actor.map(|scope| !scope.is_admin).unwrap_or(false) {
+            sql.push_str(" AND owner_id = ?");
+        }
+
+        let mut update = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(&name)
+            .bind(&source)
+            .bind(&position_id)
+            .bind(&experience_summary)
+            .bind(&skill_summary)
+            .bind(&expected_salary)
+            .bind(&expected_location)
+            .bind(&job_intention)
+            .bind(status.as_str())
+            .bind(&notes)
+            .bind(i64::from(archived))
+            .bind(&now)
+            .bind(id);
+        if let Some(scope) = actor {
+            update = update.bind(&scope.tenant_id);
+            if !scope.is_admin {
+                update = update.bind(&scope.actor_id);
+            }
+        }
+        let updated = update.execute(&mut *tx).await.map_err(repo_error)?;
+        if updated.rows_affected() == 0 {
+            // Missing id, or the row left the caller's scope before the write.
+            tx.rollback().await.map_err(repo_error)?;
+            return Ok(None);
+        }
+
+        let mut entry = AuditEntry::new("candidate.updated", "candidate", id, "Updated candidate");
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
-        self.find(id).await
+        match actor {
+            Some(scope) => self.find_scoped(id, scope).await,
+            None => self.find(id).await,
+        }
     }
 
-    /// Delete the row; FK cascades remove conversations, messages, send records
-    /// and follow-up tasks (the baseline measured all of them at 0 afterwards).
-    async fn delete(&self, id: &str) -> Result<bool, RepositoryError> {
+    /// Shared delete body; the same predicate strategy as [`SqliteStore::update_candidate_inner`].
+    /// FK cascades remove conversations, messages, send records and follow-up
+    /// tasks (the baseline measured all of them at 0 afterwards).
+    async fn delete_candidate_inner(
+        &self,
+        id: &str,
+        actor: Option<&Scope>,
+    ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
-        let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM candidates WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(repo_error)?;
-        if exists.is_none() {
+
+        let mut sql = "DELETE FROM candidates WHERE id = ?".to_string();
+        if actor.is_some() {
+            sql.push_str(" AND tenant_id = ?");
+        }
+        if actor.map(|scope| !scope.is_admin).unwrap_or(false) {
+            sql.push_str(" AND owner_id = ?");
+        }
+        let mut delete = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id);
+        if let Some(scope) = actor {
+            delete = delete.bind(&scope.tenant_id);
+            if !scope.is_admin {
+                delete = delete.bind(&scope.actor_id);
+            }
+        }
+        let deleted = delete.execute(&mut *tx).await.map_err(repo_error)?;
+        if deleted.rows_affected() == 0 {
+            // Missing id, or the row left the caller's scope before the delete.
             tx.rollback().await.map_err(repo_error)?;
             return Ok(false);
         }
 
-        sqlx::query("DELETE FROM candidates WHERE id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(repo_error)?;
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "candidate.deleted",
-                "candidate",
-                id,
-                "Deleted candidate and all dependent records",
-            ),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new(
+            "candidate.deleted",
+            "candidate",
+            id,
+            "Deleted candidate and all dependent records",
+        );
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
         Ok(true)
     }
-
-    /// SEC-04 remediation: validate the row is in scope before delegating to
-    /// the shared update. The guard and the write are in one adapter call from
-    /// the use case's point of view; a concurrent re-assignment is not a
-    /// supported Local-mode workflow.
-    async fn update_scoped(
-        &self,
-        id: &str,
-        patch: CandidatePatch,
-        scope: &Scope,
-    ) -> Result<Option<Candidate>, RepositoryError> {
-        if self.find_scoped(id, scope).await?.is_none() {
-            return Ok(None);
-        }
-        self.update(id, patch).await
-    }
-
-    /// SEC-04 remediation: delete only a row inside the caller's scope.
-    async fn delete_scoped(&self, id: &str, scope: &Scope) -> Result<bool, RepositoryError> {
-        if self.find_scoped(id, scope).await?.is_none() {
-            return Ok(false);
-        }
-        self.delete(id).await
-    }
-}
-
-impl SqliteStore {
     /// Shared insert for Local mode and authenticated mode; only the ownership
     /// stamps and the post-insert lookup differ.
     async fn insert_candidate(

@@ -94,6 +94,9 @@ impl AppSettingsRepository for SqliteStore {
                 entity_id: Some(ica_application::AI_EGRESS_CONSENT_KEY),
                 summary: summary.to_string(),
                 metadata: Some(serde_json::json!({ "consent_granted": granted })),
+                // Installation-level settings audit: no per-tenant actor here.
+                actor_id: None,
+                tenant_id: None,
             },
         )
         .await
@@ -152,6 +155,9 @@ impl AppSettingsRepository for SqliteStore {
                 entity_id: None,
                 summary,
                 metadata: Some(metadata),
+                // Installation-level AI-key audit: no per-tenant actor here.
+                actor_id: None,
+                tenant_id: None,
             },
         )
         .await

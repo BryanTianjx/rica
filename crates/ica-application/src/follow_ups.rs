@@ -292,11 +292,16 @@ pub async fn create_task_scoped(
     .map_err(unavailable)?;
     if let Some(existing) = existing {
         let status = existing.status;
-        return follow_ups
-            .mark_reused(&existing.id, status)
-            .await
-            .map_err(unavailable)?
-            .ok_or_else(|| ApplicationError::not_found("Follow-up task", &existing.id));
+        return match scope {
+            Some(scope) => {
+                follow_ups
+                    .mark_reused_scoped(&existing.id, status, scope)
+                    .await
+            }
+            None => follow_ups.mark_reused(&existing.id, status).await,
+        }
+        .map_err(unavailable)?
+        .ok_or_else(|| ApplicationError::not_found("Follow-up task", &existing.id));
     }
 
     let now = Utc::now();

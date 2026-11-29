@@ -8,6 +8,11 @@
 //! * only small metadata is stored (`{"source": "manual"}`, the send-record
 //!   identifiers), never a message body or a secret.
 //!
+//! MultiUser writes stamp the acting identity instead (AUTH remediation): the
+//! scoped store paths attach [`AuditEntry::with_actor`], so the row lands in
+//! the caller's tenant with a real `actor_id` and the tenant-scoped read side
+//! (`GET /api/audit-events`) can actually show it.
+//!
 //! Every write path calls this with the same transaction that changes the
 //! business row, so an audit event can never describe a change that rolled back.
 
@@ -30,6 +35,11 @@ pub struct AuditEntry<'a> {
     pub entity_id: Option<&'a str>,
     pub summary: String,
     pub metadata: Option<Value>,
+    /// MultiUser attribution: the acting user's id and tenant. `None` keeps
+    /// the documented Local-mode defaults (`local_user`, default tenant, NULL
+    /// actor_id) so single-user behaviour is byte-identical to the baseline.
+    pub actor_id: Option<&'a str>,
+    pub tenant_id: Option<&'a str>,
 }
 
 impl<'a> AuditEntry<'a> {
@@ -45,6 +55,8 @@ impl<'a> AuditEntry<'a> {
             entity_id: Some(entity_id),
             summary: summary.into(),
             metadata: None,
+            actor_id: None,
+            tenant_id: None,
         }
     }
 
@@ -65,6 +77,8 @@ impl<'a> AuditEntry<'a> {
             entity_id: None,
             summary: summary.into(),
             metadata: None,
+            actor_id: None,
+            tenant_id: None,
         }
     }
 
@@ -76,11 +90,23 @@ impl<'a> AuditEntry<'a> {
             entity_id: None,
             summary: summary.into(),
             metadata: None,
+            actor_id: None,
+            tenant_id: None,
         }
     }
 
     pub fn with_metadata(mut self, metadata: Value) -> Self {
         self.metadata = Some(metadata);
+        self
+    }
+
+    /// Stamp the acting identity (MultiUser). `actor_id` also fills the
+    /// `actor` name column — the store layer has no display name, and the id
+    /// is the honest, traceable value. The tenant-scoped read side filters on
+    /// exactly these two columns.
+    pub fn with_actor(mut self, actor_id: &'a str, tenant_id: &'a str) -> Self {
+        self.actor_id = Some(actor_id);
+        self.tenant_id = Some(tenant_id);
         self
     }
 }
@@ -100,20 +126,22 @@ pub async fn insert_audit(
     // `{"a":1}` where the baseline puts `{"a": 1}`, and `preserve_order` plus
     // an explicit separator walk reproduces the baseline byte for byte.
     let metadata_json = entry.metadata.map(|value| python_json(&value));
+    let actor = entry.actor_id.unwrap_or(LOCAL_ACTOR);
 
     sqlx::query(concat!(
         "INSERT INTO audit_events (id, event_type, entity_type, entity_id, actor,",
         " summary, metadata_json, tenant_id, actor_id, created_at, updated_at)",
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ))
     .bind(new_uuid())
     .bind(entry.event_type)
     .bind(entry.entity_type)
     .bind(entry.entity_id)
-    .bind(LOCAL_ACTOR)
+    .bind(actor)
     .bind(entry.summary)
     .bind(metadata_json)
-    .bind(DEFAULT_TENANT_ID)
+    .bind(entry.tenant_id.unwrap_or(DEFAULT_TENANT_ID))
+    .bind(entry.actor_id)
     .bind(&now)
     .bind(&now)
     .execute(connection)

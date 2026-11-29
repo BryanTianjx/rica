@@ -350,24 +350,23 @@ impl ImportRepository for SqliteStore {
             .map_err(repo_error)?;
         }
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "import.previewed",
-                "import_session",
-                &session_id,
-                format!(
-                    "Prepared import preview with {} record(s)",
-                    new.records.len()
-                ),
-            )
-            .with_metadata(json!({
-                "records": new.records.len(),
-                "duplicates": new.detected_duplicate_count,
-            })),
+        let mut entry = AuditEntry::new(
+            "import.previewed",
+            "import_session",
+            &session_id,
+            format!(
+                "Prepared import preview with {} record(s)",
+                new.records.len()
+            ),
         )
-        .await
-        .map_err(repo_error)?;
+        .with_metadata(json!({
+            "records": new.records.len(),
+            "duplicates": new.detected_duplicate_count,
+        }));
+        if let Some(scope) = scope {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
 
         tx.commit().await.map_err(repo_error)?;
 
@@ -575,11 +574,16 @@ impl ImportRepository for SqliteStore {
         // the saved messages come from the parsed records. The baseline drops
         // it in the SAME transaction that commits the import, so a crash
         // cannot leave it behind.
-        sqlx::query(
-            // Confirming also files the session against the candidate
-            // (`session.candidate_id = candidate.id` in the baseline).
+        // Confirming also files the session against the candidate
+        // (`session.candidate_id = candidate.id` in the baseline).
+        // AUDIT remediation: the `status != 'confirmed'` predicate makes the
+        // state flip the ONLY writer — a second confirm that raced past the
+        // use-case pre-check matches zero rows here, the whole transaction
+        // (message inserts included) rolls back, and the caller gets the
+        // same 409 instead of duplicating the messages.
+        let confirmed = sqlx::query(
             "UPDATE import_sessions SET status = 'confirmed', confirmed_at = ?, raw_text = '', candidate_id = ?, updated_at = ? \
-             WHERE id = ?",
+             WHERE id = ? AND status != 'confirmed'",
         )
         .bind(&now)
         .bind(candidate_id)
@@ -588,6 +592,15 @@ impl ImportRepository for SqliteStore {
         .execute(&mut *tx)
         .await
         .map_err(repo_error)?;
+        if confirmed.rows_affected() == 0 {
+            // A concurrent confirm flipped the status first. Returning the
+            // error drops `tx`, rolling back the message inserts, so no
+            // half-imported set survives.
+            return Err(RepositoryError::conflict(
+                "This import session was already confirmed",
+                Default::default(),
+            ));
+        }
 
         // The conversation's `last_message_at` is the newest message in it, so
         // confirming must move it. The baseline recomputes it with
@@ -610,24 +623,25 @@ impl ImportRepository for SqliteStore {
         .await
         .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "import.confirmed",
-                "import_session",
-                session_id,
-                format!("Confirmed import with {} message(s)", saved.len()),
-            )
-            // The baseline's metadata keys, in its insertion order: Python's
-            // `json.dumps` does not sort them.
-            .with_metadata(json!({
-                "saved": saved.len(),
-                "skipped": skipped,
-                "duplicates": duplicates,
-            })),
+        let mut confirmed_entry = AuditEntry::new(
+            "import.confirmed",
+            "import_session",
+            session_id,
+            format!("Confirmed import with {} message(s)", saved.len()),
         )
-        .await
-        .map_err(repo_error)?;
+        // The baseline's metadata keys, in its insertion order: Python's
+        // `json.dumps` does not sort them.
+        .with_metadata(json!({
+            "saved": saved.len(),
+            "skipped": skipped,
+            "duplicates": duplicates,
+        }));
+        if let Some(scope) = scope {
+            confirmed_entry = confirmed_entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, confirmed_entry)
+            .await
+            .map_err(repo_error)?;
 
         tx.commit().await.map_err(repo_error)?;
 
@@ -706,35 +720,37 @@ impl ImportRepository for SqliteStore {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(repo_error)?;
-                insert_audit(
-                    &mut tx,
-                    AuditEntry::new(
-                        "browser.candidate_extraction.reviewed",
-                        "browser_candidate_extraction",
-                        &extraction_id,
-                        "Extraction draft rejected with its import session",
-                    )
-                    .with_metadata(serde_json::json!({
-                        "decision": "reject",
-                        "import_session_id": id,
-                    })),
+                let mut reviewed_entry = AuditEntry::new(
+                    "browser.candidate_extraction.reviewed",
+                    "browser_candidate_extraction",
+                    &extraction_id,
+                    "Extraction draft rejected with its import session",
                 )
-                .await
-                .map_err(repo_error)?;
+                .with_metadata(serde_json::json!({
+                    "decision": "reject",
+                    "import_session_id": id,
+                }));
+                if let Some(scope) = scope {
+                    reviewed_entry = reviewed_entry.with_actor(&scope.actor_id, &scope.tenant_id);
+                }
+                insert_audit(&mut tx, reviewed_entry)
+                    .await
+                    .map_err(repo_error)?;
             }
         }
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "import.rejected",
-                "import_session",
-                id,
-                "Rejected import session",
-            ),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut rejected_entry = AuditEntry::new(
+            "import.rejected",
+            "import_session",
+            id,
+            "Rejected import session",
+        );
+        if let Some(scope) = scope {
+            rejected_entry = rejected_entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, rejected_entry)
+            .await
+            .map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
         let mut connection = self.pool().acquire().await.map_err(repo_error)?;
