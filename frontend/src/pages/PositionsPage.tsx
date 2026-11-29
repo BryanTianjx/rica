@@ -5,6 +5,7 @@ import { useAsync } from '../hooks/useAsync';
 import { backend, describeApiError } from '../services/backend';
 import { positionChanged, subscribePositionChanged } from '../services/backend/events';
 import { ConfirmBar } from '../components/ConfirmBar';
+import { CandidatePipelineBoard } from '../components/recruitment/CandidatePipelineBoard';
 import { EmptyState, ErrorBox, Loading, StatusBadge } from '../components/ui';
 import { Actions, FormRow, Notice } from '../shared/components/PagePrimitives';
 import type { Position, PositionStatus } from '../types';
@@ -139,12 +140,26 @@ function salaryLabel(position: Position): string {
 
 export function PositionsPage() {
   // R2.0 全局搜索跳转落点：`?search=` 作为初始/联动筛选值（Topbar → 本页）。
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const urlSearch = searchParams.get('search') ?? '';
   const [search, setSearch] = useState(urlSearch);
   useEffect(() => {
     setSearch(urlSearch);
   }, [urlSearch]);
+  // R2.0 视图切换：表格（默认）/ 看板，状态同步到 ?view= 以便回退与分享。
+  const [view, setView] = useState<'table' | 'board'>(
+    searchParams.get('view') === 'board' ? 'board' : 'table',
+  );
+  const [boardPositionId, setBoardPositionId] = useState('');
+  function switchView(next: 'table' | 'board') {
+    setView(next);
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+      if (next === 'board') params.set('view', 'board');
+      else params.delete('view');
+      return params;
+    });
+  }
   const [includeArchived, setIncludeArchived] = useState(false);
   const positions = useAsync(
     () =>
@@ -413,14 +428,44 @@ export function PositionsPage() {
         >
           {includeArchived ? '隐藏已归档' : '显示已归档'}
         </button>
+        {view === 'board' && (
+          <select
+            aria-label="看板岗位筛选"
+            value={boardPositionId}
+            onChange={(event) => setBoardPositionId(event.target.value)}
+          >
+            <option value="">全部岗位</option>
+            {positions.data?.items.map((position) => (
+              <option key={position.id} value={position.id}>
+                {position.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="actions" role="group" aria-label="视图切换">
+          <button
+            type="button"
+            aria-pressed={view === 'table'}
+            onClick={() => switchView('table')}
+          >
+            表格
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'board'}
+            onClick={() => switchView('board')}
+          >
+            看板
+          </button>
+        </div>
       </div>
 
       {positions.loading && <Loading />}
       {positions.error && <ErrorBox message={positions.error} />}
-      {positions.data && positions.data.items.length === 0 && (
+      {view === 'table' && positions.data && positions.data.items.length === 0 && (
         <EmptyState message="还没有岗位" />
       )}
-      {positions.data && positions.data.items.length > 0 && (
+      {view === 'table' && positions.data && positions.data.items.length > 0 && (
         <div className="card">
           <table>
             <thead>
@@ -482,6 +527,7 @@ export function PositionsPage() {
           </table>
         </div>
       )}
+      {view === 'board' && <CandidatePipelineBoard positionId={boardPositionId || null} />}
     </>
   );
 }

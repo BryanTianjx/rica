@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { PositionsPage } from '../pages/PositionsPage';
 import { backend } from '../services/backend';
 import { DEFAULT_POSITION_STATUS, POSITION_STATUSES } from '../positionStatuses';
-import type { Position, Page } from '../types';
+import type { Position, Page, CandidateStatus } from '../types';
 
 // ── 测试辅助 ────────────────────────────────────────────────────────────
 
@@ -472,5 +472,103 @@ describe('PositionsPage — 搜索与归档过滤', () => {
     await waitFor(() => {
       expect(mockUpdate).toHaveBeenCalledWith('pos-1', { archived: false });
     });
+  });
+});
+
+// ── R2.0 看板视图 ───────────────────────────────────────────────────────
+
+describe('PositionsPage — 看板视图', () => {
+  function makeCandidate(id: string, name: string, status: CandidateStatus, positionName: string | null) {
+    return {
+      id,
+      name,
+      source: 'manual',
+      position_id: null,
+      experience_summary: null,
+      skill_summary: null,
+      expected_salary: null,
+      expected_location: null,
+      job_intention: null,
+      notes: null,
+      status,
+      archived: false,
+      created_at: '2026-11-02T13:00:00.000000Z',
+      updated_at: '2026-11-02T13:00:00.000000Z',
+      position_name: positionName,
+      message_count: 2,
+      active_follow_up_count: 1,
+    };
+  }
+
+  async function renderBoard(candidates: ReturnType<typeof makeCandidate>[]) {
+    vi.spyOn(backend.positions, 'list').mockResolvedValue(pageOf([makePosition()]));
+    const listSpy = vi.spyOn(backend.candidates, 'list').mockResolvedValue(pageOf(candidates));
+    render(
+      <MemoryRouter>
+        <PositionsPage />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: '岗位管理' });
+    fireEvent.click(screen.getByRole('button', { name: '看板' }));
+    await screen.findByRole('list', { name: '候选人管线看板' });
+    return listSpy;
+  }
+
+  it('看板按真实 9 态建列并分组计数，空列显示占位', async () => {
+    await renderBoard([
+      makeCandidate('c1', '张三', 'New', '前端工程师'),
+      makeCandidate('c2', '李四', 'New', null),
+      makeCandidate('c3', '王五', 'Interview', '前端工程师'),
+    ]);
+    // 列顺序即 CANDIDATE_STATUSES：New 列在最前
+    const board = screen.getByRole('list', { name: '候选人管线看板' });
+    const columns = board.querySelectorAll('.board-column');
+    expect(columns).toHaveLength(9);
+    expect(columns[0]?.getAttribute('aria-label')).toBe('New 列');
+    // New 列计数 2，Interview 列 1
+    expect(columns[0]?.textContent).toContain('2');
+    expect(screen.getByRole('listitem', { name: 'Interview 列' }).textContent).toContain('1');
+    // 空列占位
+    expect(screen.getAllByText('暂无候选人').length).toBe(7);
+    // 单次拉取、limit 200
+    const listSpy = (backend.candidates.list as ReturnType<typeof vi.fn>);
+    expect(listSpy).toHaveBeenCalledWith({ position_id: undefined, limit: 200 });
+  });
+
+  it('看板卡片链接到候选人详情', async () => {
+    await renderBoard([makeCandidate('c9', '赵六', 'Active', '前端工程师')]);
+    const card = screen.getByRole('link', { name: /赵六/ });
+    expect(card).toHaveAttribute('href', '/candidates/c9');
+  });
+
+  it('看板岗位筛选透传 position_id', async () => {
+    await renderBoard([]);
+    const select = screen.getByRole('combobox', { name: '看板岗位筛选' });
+    fireEvent.change(select, { target: { value: 'pos-1' } });
+    await waitFor(() => {
+      expect(backend.candidates.list).toHaveBeenLastCalledWith({
+        position_id: 'pos-1',
+        limit: 200,
+      });
+    });
+  });
+
+  it('视图切换写回 URL ?view=，切回表格删除参数', async () => {
+    vi.spyOn(backend.positions, 'list').mockResolvedValue(pageOf([makePosition()]));
+    vi.spyOn(backend.candidates, 'list').mockResolvedValue(emptyPage());
+    render(
+      <MemoryRouter>
+        <PositionsPage />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: '岗位管理' });
+    fireEvent.click(screen.getByRole('button', { name: '看板' }));
+    await screen.findByRole('list', { name: '候选人管线看板' });
+    expect(screen.getByRole('group', { name: '视图切换' }).textContent).toContain('表格');
+    fireEvent.click(screen.getByRole('button', { name: '表格' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: '候选人管线看板' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('岗位')).toBeInTheDocument();
   });
 });

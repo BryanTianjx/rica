@@ -311,3 +311,75 @@ describe('CandidatesPage — 岗位关联与解绑', () => {
     });
   });
 });
+
+// ── R2.0 Talent 双栏：右侧档案预览 ──────────────────────────────────────
+
+describe('CandidatesPage — 档案预览双栏', () => {
+  function makePreview() {
+    return {
+      candidate_id: 'cand-1',
+      candidate_summary: { name: '张三' },
+      position_summary: { name: '前端工程师' },
+      message_count: 3,
+      recent_messages: [],
+      notes: ['候选人倾向远程'],
+      unknowns: ['期望薪资'],
+      conflicts: [],
+      redaction_applied: ['phone'],
+    };
+  }
+
+  function makeTimeline() {
+    return [
+      {
+        id: 't1',
+        kind: 'message',
+        sender_type: 'Recruiter',
+        content: '您好，想和您聊聊岗位机会。',
+        message_time: '2026-11-02T13:35:16.738715Z',
+        source: 'manual',
+        status: null,
+        created_at: '2026-11-02T13:35:16.738715Z',
+      },
+    ];
+  }
+
+  it('未选中时显示空态提示', async () => {
+    const getSpy = vi.spyOn(backend.candidates, 'get').mockResolvedValue(makeCandidate());
+    await renderPage();
+    expect(await screen.findByText('选择候选人查看档案预览')).toBeInTheDocument();
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it('点击行后右侧加载档案预览（get/context/timeline 三端点）', async () => {
+    vi.spyOn(backend.candidates, 'get').mockResolvedValue(makeCandidate());
+    vi.spyOn(backend.candidates, 'context').mockResolvedValue(makePreview());
+    vi.spyOn(backend.candidates, 'timeline').mockResolvedValue(makeTimeline());
+    await renderPage();
+    fireEvent.click(screen.getByText('张三'));
+    expect(backend.candidates.get).toHaveBeenCalledWith('cand-1');
+    expect(backend.candidates.context).toHaveBeenCalledWith('cand-1');
+    expect(backend.candidates.timeline).toHaveBeenCalledWith('cand-1');
+    expect(await screen.findByText('档案预览')).toBeInTheDocument();
+    expect(screen.getAllByText('期望薪资')).not.toHaveLength(0);
+    expect(screen.getByText('待确认 1 项 · 冲突 0 项 · 已脱敏 1 类字段')).toBeInTheDocument();
+    expect(screen.getByText('您好，想和您聊聊岗位机会。')).toBeInTheDocument();
+    // 行高亮
+    expect(document.querySelector('tr.row-selected')).not.toBeNull();
+  });
+
+  it('面板加载失败只影响右栏，列表不受影响', async () => {
+    vi.spyOn(backend.candidates, 'get').mockRejectedValue(new Error('HTTP 500'));
+    vi.spyOn(backend.candidates, 'context').mockRejectedValue(new Error('HTTP 500'));
+    vi.spyOn(backend.candidates, 'timeline').mockRejectedValue(new Error('HTTP 500'));
+    await renderPage();
+    fireEvent.click(screen.getByText('张三'));
+    expect(await screen.findByText(/HTTP 500/)).toBeInTheDocument();
+    // 左栏列表仍在
+    expect(screen.getByText('张三')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '完整档案 →' })).toHaveAttribute(
+      'href',
+      '/candidates/cand-1',
+    );
+  });
+});

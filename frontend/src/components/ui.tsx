@@ -1,6 +1,7 @@
 /** Small shared presentational components. */
 
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import type {
   CandidateStatus,
   DraftStatus,
@@ -107,18 +108,29 @@ export function Stat({
   value,
   label,
   hint,
+  to,
 }: {
   value: ReactNode;
   label: string;
   hint?: string;
+  /** R2.0: when set, the whole tile links to that workspace route. */
+  to?: string;
 }) {
-  return (
-    <div className="stat">
+  const body = (
+    <>
       <div className="value">{value}</div>
       <div className="label">{label}</div>
       {hint && <div className="hint">{hint}</div>}
-    </div>
+    </>
   );
+  if (to) {
+    return (
+      <Link className="stat stat-link" to={to}>
+        {body}
+      </Link>
+    );
+  }
+  return <div className="stat">{body}</div>;
 }
 
 /** Render a UTC ISO timestamp in the browser's local timezone. */

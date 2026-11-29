@@ -1596,3 +1596,196 @@ ul.plain li {
 .status-sep {
   color: var(--text-faint);
 }
+
+/* ── R2.0 Phase 2: Overview pipeline + linkable KPI tiles ────────────────── */
+
+.stat-link {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 130ms ease, box-shadow 130ms ease;
+}
+
+.stat-link:hover {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-card), 0 0 0 1px var(--accent-soft);
+}
+
+.stat-link .value {
+  color: var(--accent-strong);
+}
+
+/* 管线分段条：真实 candidate_status_counts 分布，tone 语义色。 */
+.pipeline-bar {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  margin: 4px 0 12px;
+}
+
+.pipeline-segment {
+  height: 100%;
+  min-width: 2px;
+}
+
+.pipeline-segment.ok {
+  background: var(--success);
+}
+
+.pipeline-segment.warn {
+  background: var(--warning);
+}
+
+.pipeline-segment.bad {
+  background: var(--danger);
+}
+
+.pipeline-segment.default {
+  background: var(--accent);
+}
+
+.pipeline-table td {
+  padding: 4px 0;
+}
+
+.pipeline-zero {
+  opacity: 0.45;
+}
+
+/* ── R2.0 Phase 2: Talent 双栏（列表 + 档案预览）────────────────────────── */
+
+.talent-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+}
+
+.talent-list {
+  min-width: 0;
+}
+
+/* 双栏收窄后姓名列易被压成竖排：禁止姓名与状态列换行。 */
+.talent-list td:first-child {
+  white-space: nowrap;
+}
+
+.talent-list td:nth-child(3) {
+  white-space: nowrap;
+}
+
+.talent-aside {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+
+.talent-aside .card h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+tr.row-selected {
+  background: var(--accent-soft);
+}
+
+tr.row-selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+@media (max-width: 1100px) {
+  .talent-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .talent-aside {
+    position: static;
+  }
+}
+
+/* ── R2.0 Phase 2: Recruitment 管线看板 ─────────────────────────────────── */
+
+.board-scroll {
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.board {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: max-content;
+}
+
+.board-column {
+  width: 220px;
+  flex: none;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.board-column-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  border-top: 2px solid transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--bg-raised);
+  font-size: 13px;
+}
+
+.board-column-head.ok {
+  border-top-color: var(--success);
+}
+
+.board-column-head.warn {
+  border-top-color: var(--warning);
+}
+
+.board-column-head.bad {
+  border-top-color: var(--danger);
+}
+
+.board-column-head.default {
+  border-top-color: var(--accent);
+}
+
+.board-empty {
+  padding: 14px 10px;
+  color: var(--text-faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-s);
+  background: var(--bg-raised);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 130ms ease, background 130ms ease;
+}
+
+.board-card:hover {
+  border-color: var(--accent-border);
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+
+.board-card-name {
+  font-weight: 500;
+}
