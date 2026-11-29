@@ -497,6 +497,16 @@ h3 {
 
 .sidebar[data-collapsed='true'] .sidebar-user {
   align-items: center;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.sidebar[data-collapsed='true'] .sidebar-user span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
 }
 
 /* R2.0：主题切换移入 Topbar（.topbar-btn），系统设置归入 Administration
