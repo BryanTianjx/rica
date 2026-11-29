@@ -1,4 +1,6 @@
-//! Route table — the 29 endpoints R0 + W1 + W2 serve.
+//! Route table — the 68 contract endpoints (verify with
+//! `python3 scripts/endpoint_reconciliation.py --json`; do not trust a number
+//! in this comment — see the audit note on doc drift).
 //!
 //! Every handler is a thin adapter: validate the query/body, call one use case,
 //! map the result. The interesting rules live in `ica-application`, the SQL in
@@ -272,6 +274,10 @@ pub fn router_with_mode(state: AppState, mode: AuthMode) -> Router {
         .layer(middleware::from_fn(move |request, next| {
             crate::http_parity::redirect_trailing_slash(patterns.clone(), request, next)
         }))
+        // AUDIT remediation: the host guard is the OUTERMOST layer (added
+        // last = runs first), so a DNS-rebinding `Host` header is refused
+        // before the auth layer or any handler sees the request.
+        .layer(middleware::from_fn(crate::host_guard::guard))
         .with_state(state)
 }
 
