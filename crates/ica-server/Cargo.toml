@@ -12,8 +12,10 @@ description = "ICA backend binary: configuration, tracing, startup self-check, g
 name = "ica-server"
 path = "src/main.rs"
 
-# layer and owns process concerns. The application types it names (the AI
-# settings view, the secret-store port) come through the direct dependency.
+# The binary sits at the outermost layer and owns process concerns. The
+# application types it names (the AI settings view, the secret-store port)
+# come through the direct dependency. (Restored: the comment lost its first
+# line in an earlier edit — audit remediation.)
 [dependencies]
 ica-infra.workspace = true
 ica-api.workspace = true

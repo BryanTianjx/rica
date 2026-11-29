@@ -24,7 +24,7 @@ chrono.workspace = true
 tracing.workspace = true
 sha2.workspace = true
 # SEC-P1 AUTH-08: signed internal identity assertion for the Python sidecar.
-jsonwebtoken = "9"
+jsonwebtoken.workspace = true
 uuid.workspace = true
 tokio.workspace = true
 # Browser Runtime POC (B1): the worker drives Chromium over the DevTools
