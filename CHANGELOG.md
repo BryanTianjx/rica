@@ -56,5 +56,60 @@ MSRV, license and repository are centralised in `[workspace.package]`;
 - Rust commands in `scripts/check.py` now use `--locked` so CI and local runs
   resolve exactly the committed lockfile (§13.4).
 
-[Unreleased]: https://github.com/BryanTianjx/rica/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/BryanTianjx/rica/releases/tag/v0.1.0
+## [Unreleased]
+
+Everything after the 0.1.0 text line (55 commits, none of which were recorded
+here until now — audit remediation), summarised by theme:
+
+### Security hardening
+
+- Full-tenant scoping landed for every business aggregate
+  (`7ed36bf`, `a05c7a2` AUTH-01~10): positions, candidates, conversations,
+  messages, send records, follow-ups, drafts, imports and extractions all run
+  scoped SQL; the audit trail is attributed to the acting identity.
+- 2026-11-29 audit remediation batch: MultiUser mode now fail-fasts on an
+  empty `JWT_SECRET` (HS256 with the empty key was forgeable); the desktop
+  window's `ica://` scheme carries a real CSP + `nosniff` (the conf value was
+  dead for custom schemes); frontend tokens moved from localStorage to
+  sessionStorage; a Host-header guard rejects DNS-rebinding requests;
+  open self-join into an existing tenant is refused (explicit `tenant_id`
+  required); the sidecar `allowed_hosts` policy is enforced at the Rust
+  boundary, not just declared; bcrypt/token-signing failures propagate as
+  errors instead of silently producing empty values.
+
+### Fixed (correctness)
+
+- `extract_json` no longer panics on multi-byte AI responses; the browser
+  worker's stop check reads the parsed `cmd` field (a `fill` of the text
+  "stop" no longer kills the session); OCR decode + model warm-up run on the
+  blocking pool; concurrent import confirms can no longer double-insert
+  messages (guarded status UPDATE); A/B comparison groups roll back committed
+  siblings on failure; the browser POC spawns the worker with `kill_on_drop`
+  and writes its three rows in one transaction.
+
+### Changed
+
+- Dependencies single-sourced in `[workspace.dependencies]` (jsonwebtoken,
+  bcrypt, rand); `scripts/check.py`'s layering gate now also forbids the
+  adapters' real drivers/clients (rusqlite, reqwest, bcrypt, jsonwebtoken,
+  …) inside the guarded crates.
+- Frontend: TypeScript `strict` enabled (already clean), oxlint config
+  explicit, nginx carries baseline security headers, the tauri host runs an
+  explicit lint floor and its AI defaults are neutral placeholders.
+- `frontend/ui-reuse` metrics all green; r5 baseline frozen
+  (`ui-reuse-baseline-r5-20261129.json`) and the gate runs `--strict`.
+- `bundle-resources/THIRD-PARTY-NOTICES.md` added; `windows_acceptance.ps1`
+  treats an unrecorded `browser_runtime` as a release blocker.
+
+### Documentation
+
+- README: layout (all 7 crates + tauri host), env-var table (18 variables the
+  binary actually reads) and the authorization known-limitations section
+  rewritten to the current, enforced state.
+
+[Unreleased]: https://github.com/BryanTianjx/rica/compare/934914c...HEAD
+<!-- There is no `v0.1.0` git tag: the 0.1.0 entry below records the text
+     milestone only. Cut a real tag or move the entry under Unreleased —
+     audit remediation note; the release link therefore points at the commit
+     the 0.1.0 text was finished at, not a tag URL. -->
+[0.1.0]: https://github.com/BryanTianjx/rica/compare/w4-done...934914c

@@ -41,7 +41,7 @@ supersedes: null
 | 文档 | 状态 | 说明 |
 |---|---|---|
 | `ICA-RUST 当前设计总方案.md` | Active | 治理台账/波次/进度权威 |
-| `ICA-RUST.txt`(仓库根) | Draft | R1.0 审计输入文档;是否入库待定 |
+| `ICA-RUST.txt`(仓库根) | Archived | R1.0 审计输入快照(自标 HEAD `4cbb736`);已入库,内容为历史事实(2026-11-29 刷新) |
 
 ### DOC-02 产品需求
 | 文档 | 状态 |
@@ -56,7 +56,7 @@ supersedes: null
 | `ICA Browser Subsystem Architecture R1.0.md` | Active |
 | `architecture/browser/b0-deliverables-r1.md` | Active(B0-09 已签署) |
 | `architecture/browser/browser-route-inventory-r1.md` | Active |
-| `architecture/frontend/frontend-architecture-r1.md` | Draft(F0 未开工) |
+| `architecture/frontend/frontend-architecture-r1.md` | Active(F0–F6 已合并入 `frontend/`,35 个 vitest 文件;2026-11-29 刷新) |
 | `ICA-RUST × Hermes Embedded Agent 具体实施方案 R1.0.md` | Draft |
 | `agent/g3-hermes-capability-survey-r1.md` | Active(调查结论:网关 API 假设不成立) |
 | `ai/ai-ext-contract-draft-r1.md` | Draft |
@@ -114,8 +114,9 @@ supersedes: null
 | `audits/mvp-r1.0/`(6 份:README/baseline/module/api/ipc-gui/test-baseline/verify-matrix) | Draft(待项目负责人确认) |
 | `audits/arch-p6-delivery-record.md` | Active(ARCH-P6 交付记录,绑定 HEAD 与执行证据) |
 | `audits/sec-04-bc-delivery-record.md` | DeliveredWithLimitations(B/C 实现交付,待独立验证) |
-| `origin/audit/full-audit-r1.0`(远端分支,5 份 R1.0 审计文档) | 待合并(审计基线 `c3749018`;未合入 main) |
+| `audits/full-audit-r1.0/`(5 份 R1.0 审计文档) | Archived(已合入 main,经 `bb3e2a8`/`831f3db`;2026-11-29 刷新) |
 | `audits/audit-r1-remediation-record-20261124.md` | Active(首轮整改执行记录与剩余风险;绑定整改工作区,非新 commit) |
+| 全方位审计(2026-11-29,五维度:安全/正确性/架构/前端桌面/构建CI文档)+ 同日整改批次 | DeliveredWithLimitations(整改已落地并以 cargo test / vitest / ui-reuse strict 验证;独立复核待定) |
 
 ### DOC-10 项目知识
 | 文档 | 状态 |

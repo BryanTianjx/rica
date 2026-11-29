@@ -40,11 +40,15 @@ Documentation map (per-domain index, authoritative sources, lifecycle states):
 ```
 crates/ica-domain/        pure model: entities, enums, pagination maths, search rules, content hash
 crates/ica-application/   use cases + repository ports   (no axum/sqlx/tokio/hyper)
+crates/ica-contracts/     the wire contract: body/query/dto, error envelope, sidecar + proxy-header protocols
 crates/ica-infra/         sqlx + SQLite: connect, pragmas, one store implementing every port
-crates/ica-api/           axum routes, DTOs, body/query validation, error mapping
+crates/ica-api/           axum routes: thin handlers over the shared contract (no DTOs of its own)
+crates/ica-desktop/       desktop adapter: sidecar manager, IPC commands, proxy, browser worker
 crates/ica-server/        binary: env config, tracing, startup self-check, shutdown
+desktop/tauri-host/       the Tauri 2 shell — its own workspace, excluded from the backend's
 crates/ica-infra/schema/ica-baseline.sql   exported DDL of the real baseline database
-scripts/check.py           fmt + clippy + tests (+ layering check) in one command
+scripts/check.py           layering + fmt + clippy + tests (+ endpoint reconciliation) in one command
+scripts/gate.py            the unified full-stack gate (Rust + frontend + tauri + security scan)
 scripts/contract_verify.py                      seed → run both services → capture → diff
 scripts/contract_capture.py / contract_diff.py   contract capture and comparison
 scripts/seed_contract_db.py                      the seed both sides are compared on
@@ -123,20 +127,15 @@ Current HEAD-bound execution report:
 Windows desktop acceptance is explicitly `BLOCKED` on this WSL host:
 [`docs/testing/desktop-release-acceptance.md`](docs/testing/desktop-release-acceptance.md).
 
-### Where build artefacts go (decision D2)
+### Where build artefacts go (decision D2, current mechanism)
 
-`.cargo/config.toml` sets
-
-```toml
-[build]
-target-dir = "/home/bryan/.cache/ica-rust-target"
-```
-
-because this repository lives on `/mnt/o` — a 20 GB Windows volume with ~7 GB
-free and 9p filesystem semantics. A Rust debug target directory is 4–8 GB and
-cargo's incremental compilation is slow and unreliable over 9p, so artefacts go
-to ext4 and the repository stays small. Nothing else depends on the location; a
-build with the redirect removed still works, it is just slower and may fill the
+`.cargo/config.toml` deliberately does NOT pin a `target-dir` — an absolute
+`/home/bryan/...` path committed to git broke every non-WSL platform
+(Tauri-audit finding G-5). Instead, `scripts/check.py` and `scripts/gate.py`
+export `CARGO_TARGET_DIR="$HOME/.cache/ica-rust-target"` when the variable is
+unset, resolving per platform (WSL → ext4, Windows → `C:\Users\…\.cache`).
+An explicit `CARGO_TARGET_DIR` always wins; an ad-hoc `cargo build` without it
+lands in `./target` — fine on a native checkout, risky on the small `/mnt/o`
 volume.
 
 ## Run
@@ -150,15 +149,26 @@ curl -s http://127.0.0.1:8011/health
 curl -s "http://127.0.0.1:8011/api/positions?limit=2&include_archived=true"
 ```
 
-Environment variables (all optional):
+Environment variables (all optional; the table lists the ones the binary
+actually reads — `crates/ica-server/src/main.rs` is the source of truth):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./ica.db` | `sqlite:` URL; `?mode=ro` read-only, `&immutable=true` no locking at all |
-| `PORT` | `8000` | listen port (loopback only) |
+| `PORT` | `8000` | listen port (loopback only; `0` = ephemeral, announced on stdout for the desktop host) |
 | `HOST` | `127.0.0.1` | listen address — never expose candidate data to the LAN |
 | `ICA_APP_NAME` | `ICA Personal` | value reported by `/health` as `app` |
 | `AI_API_KEY` | *(unset)* | only its presence matters: `/health` reports `ai_enabled` |
+| `ICA_DATA_DIR` | `./data` | OCR uploads, backups, Linux secret fallback live under here |
+| `ICA_AUTH_MODE` | `local` | `multiuser` switches on the JWT middleware (`multiuser` needs `JWT_SECRET`, see below) |
+| `ICA_AUTH_REQUIRED` | *(unset)* | SEC-04-A remote-bind opt-in; refuses without real auth (`NETWORK_AUTHENTICATION_READY=false`) |
+| `JWT_SECRET` | *(empty)* | HS256 signing key — MultiUser mode REFUSES to start without it; the desktop host injects the OS-vault key |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` / `JWT_REFRESH_TOKEN_EXPIRE_DAYS` / `BCRYPT_COST` | `15` / `7` / `12` | auth crypto parameters |
+| `AI_PROVIDER` / `AI_MODEL` / `AI_BASE_URL` / `AI_MAX_TOKENS` / `AI_TIMEOUT` / `AI_TEMPERATURE` | `openai_compatible` / `glm-4-flash` / `https://open.bigmodel.cn/api/paas/v4` / `1500` / `60` / `0.4` | AI client defaults (timeout clamped to ≤600s) |
+| `AI_DAILY_BUDGET_CENTS` / `AI_BUDGET_WARNING_THRESHOLD` | `0` / `90` | process-local AI budget gate |
+| `AI_INCLUDE_CANDIDATE_NAME` | `false` | send the candidate name in AI context |
+| `BACKUP_DIR` / `BACKUP_KEEP_COUNT` | `<data dir>/backups` / `10` | backup adapter |
+| `DATA_RETENTION_DAYS` | `180` | settings echo / retention policy |
 | `RUST_LOG` | `info` | tracing filter |
 
 > **URL slashes matter.** Three slashes make the path *relative* to the working
@@ -231,15 +241,18 @@ PYTHONDONTWRITEBYTECODE=1 env -u PYTHONPATH \
 
 ## Known limitations (current state)
 
-- **MultiUser authorization is partial.** The HTTP authentication middleware is
-  real (anonymous/forged bearer requests get 401) and resource-level scope is
-  enforced for **Positions** only, with partial ownership checks for Shares.
-  Candidates, conversations, messages, drafts, follow-ups, imports, settings,
-  AI and backup data are not yet tenant/owner filtered in the repository, and
-  admin-only operations have no HTTP/IPC role gate. Do not expose the service
-  on a non-loopback interface: `NETWORK_AUTHENTICATION_READY` in
-  `crates/ica-server/src/main.rs` remains `false` on purpose. See
-  [`docs/architecture/api-authentication-matrix.md`](docs/architecture/api-authentication-matrix.md)
+- **MultiUser authorization: enforced, not network-hardened.** The JWT
+  middleware is real and every business aggregate (positions, candidates,
+  conversations, messages, send records, follow-ups, drafts, imports,
+  extractions) runs tenant/owner-scoped SQL with the audit trail attributed to
+  the acting identity (`7ed36bf` + the `AUTH-01~10` remediation). Installation
+  -level surfaces (settings, AI key, backups, snapshots) are role/platform-gated
+  rather than row-scoped, and open self-registration into an existing tenant is
+  refused — joining needs the (unguessable) tenant id. Do NOT expose the
+  service on a non-loopback interface: `NETWORK_AUTHENTICATION_READY` in
+  `crates/ica-server/src/main.rs` remains `false` on purpose, a non-loopback
+  bind fail-fasts, and MultiUser mode refuses to start without `JWT_SECRET`.
+  See [`docs/architecture/api-authentication-matrix.md`](docs/architecture/api-authentication-matrix.md)
   and [`docs/audits/sec-04-bc-delivery-record.md`](docs/audits/sec-04-bc-delivery-record.md).
 - **Verification evidence is version-bound.** The last full-stack gate report
   is [`docs/testing/test-report-arch-p6.md`](docs/testing/test-report-arch-p6.md)
@@ -248,18 +261,20 @@ PYTHONDONTWRITEBYTECODE=1 env -u PYTHONPATH \
   2026-11-22 captures, not to the current working tree. The Python baseline
   anchor is now resolved to `9ed173c` (ADR-0006 D-1; `d39e321` is the
   pre-reanchor hash). Three Browser POC tests remain excluded, and there is no
-  E2E harness for the recruiting loop.
+  E2E harness for the recruiting loop (drafts CRUD/approve and `/api/export`
+  have no dedicated HTTP test files either).
 - **Desktop acceptance is partial.** Windows 11 evidence at
   [`docs/testing/desktop-release-acceptance.md`](docs/testing/desktop-release-acceptance.md)
   is 7/9 items (W4/W5 not executed, W9 partial, installer unsigned, no release
   tag) and bound to an older commit. Tauri host compilation is not verified on
-  Linux hosts without WebKit2GTK.
+  Linux hosts without WebKit2GTK; the host crate runs an explicit warn-level
+  lint floor (`desktop/tauri-host/Cargo.toml [lints]`).
 - `422` bodies carry a structurally similar but not identical `details.errors`
   list to pydantic's; `contract_diff.py` compares status, `error.code`,
   `error.message` and the `details` key set (see contract doc §7).
 - The three declared improvements in contract doc §7.1 are the **only**
   intentional differences from Python (IMP-1/IMP-2/IMP-3); the comparison fails
   on anything else.
-- UI reuse metrics C3/C5/C8 are still red in
-  `frontend/ui-reuse-baseline-r4-20261124.json`; the "regression=0" gate only
-  means no new regression against that frozen baseline.
+- UI reuse metrics are all green as of the frozen r5 baseline
+  (`frontend/ui-reuse-baseline-r5-20261129.json`); the gate runs `--strict` in
+  `scripts/gate.py`, so any red check fails the pipeline.

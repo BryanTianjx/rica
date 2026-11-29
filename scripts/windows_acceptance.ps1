@@ -99,6 +99,22 @@ $resources = [ordered]@{
   browsers = Get-DirectoryState (Join-Path $bundle 'browsers')
   version_manifest = (Test-Path -LiteralPath (Join-Path $bundle 'version-manifest.json'))
   sha256sums = (Test-Path -LiteralPath (Join-Path $bundle 'SHA256SUMS'))
+  third_party_notices = (Test-Path -LiteralPath (Join-Path $repoRoot 'desktop/tauri-host/THIRD-PARTY-NOTICES.md'))
+}
+
+# AUDIT remediation: a staged browser runtime must be RECORDED in the
+# version manifest (`browser_runtime` non-null). `null` means the staging
+# pipeline skipped provenance for a 700 MB third-party component — treat it
+# exactly like a placeholder directory: blocking for release.
+$browserRuntimeRecorded = $false
+$manifestPath = Join-Path $bundle 'version-manifest.json'
+if (Test-Path -LiteralPath $manifestPath) {
+  try {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $browserRuntimeRecorded = ($null -ne $manifest.browser_runtime)
+  } catch {
+    $browserRuntimeRecorded = $false
+  }
 }
 
 $checks = New-Object System.Collections.Generic.List[object]
@@ -149,7 +165,12 @@ if ($installer) {
 }
 Add-Check 'W9' 'Version / build traceability' $w9Status $w9Detail $w9Evidence
 
-$blocking = @($resources.sidecar.placeholder, $resources.ui.placeholder, $resources.browsers.placeholder) -contains $true
+$blocking = @(
+  $resources.sidecar.placeholder,
+  $resources.ui.placeholder,
+  $resources.browsers.placeholder,
+  (-not $browserRuntimeRecorded)
+) -contains $true
 $releaseReadiness = [ordered]@{
   installer_present = [bool] $installer
   bundle_resources_placeholder = $blocking

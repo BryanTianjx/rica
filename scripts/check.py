@@ -40,7 +40,28 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # A framework, a database driver or an async runtime in an inner layer would
 # let the inner crates depend on the outside world directly.
-FORBIDDEN_IN_INNER_LAYERS = {"axum", "sqlx", "tokio", "hyper"}
+# AUDIT remediation: the set now also names the drivers/clients the ADAPTER
+# layer actually uses (a second DB driver, an HTTP client, the auth crypto,
+# the process runtime entry points) — before this, `rusqlite`, `reqwest`,
+# `bcrypt` or `jsonwebtoken` could have been added to `ica-application`
+# silently, because the gate only matched framework names.
+FORBIDDEN_IN_INNER_LAYERS = {
+    "axum",
+    "sqlx",
+    "tokio",
+    "hyper",
+    "rusqlite",
+    "libsqlite3-sys",
+    "reqwest",
+    "hyper-rustls",
+    "bcrypt",
+    "jsonwebtoken",
+    "keyring",
+    "aes-gcm",
+    "image",
+    "rapidocr-core",
+    "tokio-tungstenite",
+}
 # Adapter crates: the inner layers must never depend on them, directly or via a
 # new wrapper — `ica-application -> ica-infra` would drag sqlx in without this
 # gate ever seeing the framework name (audit finding F-08). The reverse edge,
@@ -167,7 +188,7 @@ def main() -> int:
     env = clean_env()
 
     print(
-        "== 1/4 layering: ica-domain and ica-application must not depend on "
+        "== 1/5 layering: ica-domain and ica-application must not depend on "
         "a web framework, a DB driver or a runtime =="
     )
     violations = layering_violations()
@@ -182,17 +203,17 @@ def main() -> int:
     )
 
     print()
-    print("== 2/4 cargo fmt --check ==")
+    print("== 2/5 cargo fmt --check ==")
     if run(["cargo", "fmt", "--all", "--", "--check"], env) != 0:
         return 1
 
     print()
-    print("== 3/4 cargo clippy --locked --all-targets -- -D warnings ==")
+    print("== 3/5 cargo clippy --locked --all-targets -- -D warnings ==")
     if run(["cargo", "clippy", "--locked", "--all-targets", "--workspace", "--", "-D", "warnings"], env) != 0:
         return 1
 
     print()
-    print("== 4/4 cargo test ==")
+    print("== 4/5 cargo test ==")
     # An environment hook, not a new CLI surface: the unified ARCH-P6 gate
     # (scripts/gate.py) needs to exclude the three DEF-006 browser_poc tests,
     # which hang on hosts where Chromium is discovered but cannot launch.
