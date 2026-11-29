@@ -197,6 +197,62 @@ pub struct SidecarRequest {
     pub timeout_ms: u64,
 }
 
+/// Extract the host component of a navigation URL (`scheme://host[:port]/…`).
+/// Comparison with `allowed_hosts` is exact-match on the host token
+/// (userinfo and port stripped; a bracketed IPv6 literal keeps its brackets).
+pub fn url_host(url: &str) -> Option<String> {
+    let (_scheme, rest) = url.split_once("://")?;
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    // userinfo@host — strip everything before the last '@'.
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    // A bracketed IPv6 literal keeps its brackets so `[::1]` and `::1` (a
+    // plain hostname) can never collide in the allowlist.
+    let host = if authority.starts_with('[') {
+        let end = authority.find(']')?;
+        &authority[..=end]
+    } else {
+        authority.split(':').next()?
+    };
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
+/// AUDIT remediation: enforce `CapabilityGrant.allowed_hosts` for
+/// `browser.open`. Grants never reach the worker (`to_legacy_command` strips
+/// them on purpose), so the Rust side is the only place the policy can bite.
+/// An empty authorisation union denies navigation — exactly what the field's
+/// documentation has always declared ("Empty means no outbound host is
+/// authorised"); senders must now populate the list.
+pub fn validate_open_host(request: &SidecarRequest) -> Result<(), SidecarProtocolError> {
+    if request.method != method::OPEN {
+        return Ok(());
+    }
+    let url = request
+        .params
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or(SidecarProtocolError::MissingField("url"))?;
+    let host = url_host(url).ok_or(SidecarProtocolError::Malformed(
+        "navigation url has no host component".to_string(),
+    ))?;
+    let authorised: Vec<&str> = request
+        .grants
+        .iter()
+        .filter(|grant| grant.covers(method::OPEN))
+        .flat_map(|grant| grant.allowed_hosts.iter().map(String::as_str))
+        .collect();
+    if authorised.is_empty() || !authorised.contains(&host.as_str()) {
+        return Err(SidecarProtocolError::HostNotAuthorised(host));
+    }
+    Ok(())
+}
+
 /// Error DTO. `message` and `details` are redacted on encode, never echoed raw.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SidecarError {
@@ -227,6 +283,11 @@ pub enum SidecarProtocolError {
     CapabilityDenied(String),
     PathDenied(String),
     ForbiddenParameter(String),
+    /// AUDIT remediation: `browser.open` navigating to a host the request's
+    /// grants do not authorise. An empty `allowed_hosts` authorises nothing —
+    /// the declared contract is now the enforced one (Rust-side, before the
+    /// command reaches the worker).
+    HostNotAuthorised(String),
 }
 
 impl SidecarProtocolError {
@@ -238,6 +299,7 @@ impl SidecarProtocolError {
             Self::CapabilityDenied(_) => error_code::CAPABILITY_DENIED,
             Self::PathDenied(_) => error_code::PATH_DENIED,
             Self::ForbiddenParameter(_) => error_code::FORBIDDEN_PARAMETER,
+            Self::HostNotAuthorised(_) => error_code::CAPABILITY_DENIED,
         }
     }
 
@@ -250,6 +312,9 @@ impl SidecarProtocolError {
             Self::CapabilityDenied(text) => format!("no capability grant for: {text}"),
             Self::PathDenied(text) => format!("path not granted to sidecar: {text}"),
             Self::ForbiddenParameter(text) => format!("parameter not allowed: {text}"),
+            Self::HostNotAuthorised(host) => {
+                format!("navigation host not authorised by grants: {host}")
+            }
         }
     }
 
@@ -671,5 +736,50 @@ mod tests {
         assert!(wildcard.covers(method::OPEN));
         assert!(wildcard.covers(method::SCREENSHOT));
         assert!(!wildcard.covers("draft.approve"));
+    }
+
+    // ── AUDIT remediation: allowed_hosts is enforced, not just declared ─────
+
+    #[test]
+    fn url_host_extracts_the_host_token() {
+        assert_eq!(
+            url_host("https://example.com/page").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            url_host("https://user:pass@example.com:8443/x?y=1#z").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(url_host("http://[::1]:8080/a").as_deref(), Some("[::1]"));
+        assert_eq!(url_host("not a url"), None);
+        assert_eq!(url_host("https://"), None);
+    }
+
+    #[test]
+    fn open_host_policy_is_enforced_before_the_worker_sees_the_command() {
+        // Empty union: the declared "no outbound host is authorised" — denied.
+        let mut open = request(method::OPEN);
+        assert!(validate_open_host(&open).is_err());
+
+        // A non-authorised host is denied, the authorised one passes.
+        open.grants[0].allowed_hosts = vec!["other.example".to_string()];
+        assert!(validate_open_host(&open).is_err());
+        open.grants[0].allowed_hosts = vec!["example.com".to_string()];
+        assert!(validate_open_host(&open).is_ok());
+
+        // A wildcard family grant authorises the host too.
+        let mut wildcarded = request(method::OPEN);
+        wildcarded.grants = vec![CapabilityGrant {
+            capability: "browser.*".to_string(),
+            allowed_paths: vec![],
+            allowed_hosts: vec!["example.com".to_string()],
+        }];
+        assert!(validate_open_host(&wildcarded).is_ok());
+
+        // Non-navigation methods are outside the policy.
+        let mut read_request = request(method::READ);
+        read_request.params = json!({"max_chars": 100});
+        read_request.grants = grant(method::READ);
+        assert!(validate_open_host(&read_request).is_ok());
     }
 }

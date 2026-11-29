@@ -249,7 +249,41 @@ pub async fn start_session(
     let session_id = new_uuid();
     let task_id = new_uuid();
 
-    let mut connection = store.pool().acquire().await.map_err(|e| e.to_string())?;
+    // Spawn the worker FIRST, with a CLEAN environment: the process boundary
+    // made mechanical. (`worker_db_env_free` lets a test request the strict
+    // form where even PATH-inherited DB-ish variables are stripped.) The
+    // session rows are written AFTER the spawn, in one transaction — a
+    // failure on either side leaves no half-initialised state behind: rows
+    // without a worker, or a worker without rows (audit remediation: the
+    // three INSERTs used to autocommit separately and the failure path only
+    // repaired the task row, leaving the session stuck at `starting`).
+    // `kill_on_drop` turns a dropped `SupervisedSession` (mid-request cancel,
+    // panic upstream) into a killed worker instead of an orphan.
+    let mut command = tokio::process::Command::new(&launch.worker_bin);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    if worker_db_env_free {
+        command.env_clear();
+        for (key, value) in worker_env() {
+            command.env(key, value);
+        }
+    }
+
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("cannot spawn worker: {error}"))?;
+    let stdin = child.stdin.take().ok_or_else(|| {
+        let _ = child.start_kill();
+        "worker stdin missing".to_string()
+    })?;
+    let stdout = child.stdout.take().ok_or_else(|| {
+        let _ = child.start_kill();
+        "worker stdout missing".to_string()
+    })?;
+
+    let mut tx = store.pool().begin().await.map_err(|e| e.to_string())?;
 
     // The dedicated profile row first (the session FK is RESTRICT on it):
     // one profile per POC run, its data dir under the ICA data directory.
@@ -267,9 +301,12 @@ pub async fn start_session(
     .bind(&data_dir_name)
     .bind(&now)
     .bind(&now)
-    .execute(&mut *connection)
+    .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| {
+        let _ = child.start_kill();
+        e.to_string()
+    })?;
 
     // The session row: one managed browser session (`browser_sessions`),
     // starting; the supervisor flips it to `ready` once the worker is up.
@@ -282,9 +319,12 @@ pub async fn start_session(
     .bind(&now)
     .bind(&now)
     .bind(&now)
-    .execute(&mut *connection)
+    .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| {
+        let _ = child.start_kill();
+        e.to_string()
+    })?;
 
     // The task row: what this POC intends to do, now `running`.
     let intent_sha = sha256_hex(POC_INTENT.as_bytes());
@@ -309,34 +349,16 @@ pub async fn start_session(
     .bind(&now)
     .bind(&now)
     .bind(&now)
-    .execute(&mut *connection)
+    .execute(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
-    drop(connection);
-
-    // Spawn the worker with a CLEAN environment: the process boundary made
-    // mechanical. (`worker_db_env_free` lets a test request the strict form
-    // where even PATH-inherited DB-ish variables are stripped.)
-    let mut command = tokio::process::Command::new(&launch.worker_bin);
-    command.stdin(Stdio::piped()).stdout(Stdio::piped());
-    if worker_db_env_free {
-        command.env_clear();
-        for (key, value) in worker_env() {
-            command.env(key, value);
-        }
-    }
-
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("cannot spawn worker: {error}"))?;
-    let stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| "worker stdin missing".to_string())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "worker stdout missing".to_string())?;
+    .map_err(|e| {
+        let _ = child.start_kill();
+        e.to_string()
+    })?;
+    tx.commit().await.map_err(|e| {
+        let _ = child.start_kill();
+        e.to_string()
+    })?;
 
     // Pump replies into a channel: a slow reply cannot block the reader.
     let (tx, rx) = tokio::sync::mpsc::channel::<Value>(16);
@@ -533,10 +555,13 @@ pub async fn supervise_until_exit(
     Ok(())
 }
 
-async fn mark_task_failed(store: &SqliteStore, task_id: &str, code: &str, message: &str) -> () {
+async fn mark_task_failed(store: &SqliteStore, task_id: &str, code: &str, message: &str) {
     let now = to_sql_timestamp(&Utc::now());
     if let Ok(mut connection) = store.pool().acquire().await {
-        let _ = sqlx::query(concat!(
+        // The task, its session and the profile fail together: a swallowed
+        // write used to leave the session parked at `starting` with no
+        // record of why (audit remediation).
+        let outcome = sqlx::query(concat!(
             "UPDATE browser_tasks SET state = 'failed', error_code = ?, error_message = ?,",
             " finished_at = ?, updated_at = ? WHERE id = ?",
         ))
@@ -547,6 +572,35 @@ async fn mark_task_failed(store: &SqliteStore, task_id: &str, code: &str, messag
         .bind(task_id)
         .execute(&mut *connection)
         .await;
+        if let Err(error) = outcome {
+            tracing::warn!("cannot mark browser task {task_id} failed: {error}");
+            return;
+        }
+        if let Err(error) = sqlx::query(
+            "UPDATE browser_sessions SET state = 'failed', updated_at = ? \
+             WHERE id = (SELECT session_id FROM browser_tasks WHERE id = ?)",
+        )
+        .bind(&now)
+        .bind(task_id)
+        .execute(&mut *connection)
+        .await
+        {
+            tracing::warn!("cannot mark the session of task {task_id} failed: {error}");
+        }
+        if let Err(error) = sqlx::query(
+            "UPDATE browser_profiles SET state = 'idle', updated_at = ? \
+             WHERE id = (SELECT profile_id FROM browser_sessions WHERE id = \
+                         (SELECT session_id FROM browser_tasks WHERE id = ?))",
+        )
+        .bind(&now)
+        .bind(task_id)
+        .execute(&mut *connection)
+        .await
+        {
+            tracing::warn!("cannot reset the profile of task {task_id}: {error}");
+        }
+    } else {
+        tracing::warn!("no database connection to mark browser task {task_id} failed");
     }
 }
 

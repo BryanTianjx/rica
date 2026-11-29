@@ -263,6 +263,11 @@ pub fn shutdown_chain(policy: &RuntimePolicy) -> Vec<&'static str> {
 /// embedded here — `params` is an opaque JSON object to Rust.
 pub fn to_legacy_command(request: &SidecarRequest) -> Result<Value, SupervisorFailure> {
     validate_request(request)?;
+    // AUDIT remediation: the `allowed_hosts` policy is enforced HERE, before
+    // the command reaches the worker — the worker never sees grants, so this
+    // is the only point that can refuse an unauthorised navigation host.
+    ica_contracts::sidecar_protocol::validate_open_host(request)
+        .map_err(SupervisorFailure::Protocol)?;
     let command_name = match request.method.as_str() {
         method::START => "start",
         method::OPEN => "open",
@@ -340,6 +345,10 @@ mod tests {
     use std::time::Duration as StdDuration;
 
     fn granted_request(method_name: &str) -> SidecarRequest {
+        // The params navigate to example.com, so an `open` request must
+        // authorise that host: an empty `allowed_hosts` now DENIES navigation
+        // (audit remediation — the declared contract is enforced).
+        let url_host = ica_contracts::sidecar_protocol::url_host("https://example.com");
         SidecarRequest {
             protocol_version: PROTOCOL_VERSION.to_string(),
             request_id: ica_contracts::new_request_id(),
@@ -348,10 +357,30 @@ mod tests {
             grants: vec![CapabilityGrant {
                 capability: method_name.to_string(),
                 allowed_paths: vec![],
-                allowed_hosts: vec![],
+                allowed_hosts: url_host.into_iter().collect(),
             }],
             timeout_ms: 1_000,
         }
+    }
+
+    #[test]
+    fn open_without_an_authorised_host_is_refused() {
+        // The contract's declared semantics ("Empty means no outbound host is
+        // authorised") are now enforced at the Rust boundary.
+        let mut request = granted_request(method::OPEN);
+        request.grants[0].allowed_hosts.clear();
+        assert!(to_legacy_command(&request).is_err());
+
+        request.grants[0].allowed_hosts = vec!["other.example".to_string()];
+        assert!(to_legacy_command(&request).is_err());
+
+        request.grants[0].allowed_hosts = vec!["example.com".to_string()];
+        assert!(to_legacy_command(&request).is_ok());
+
+        // A non-navigation method is untouched by the host policy.
+        let mut read = granted_request(method::READ);
+        read.grants[0].allowed_hosts.clear();
+        assert!(to_legacy_command(&read).is_ok());
     }
 
     #[test]

@@ -74,6 +74,11 @@ async fn async_main() {
             }
         };
         let seq = command.get("seq").cloned().unwrap_or(Value::Null);
+        // The stop decision reads the parsed `cmd` field, not the raw line: a
+        // substring check would also fire on a `fill` whose text happens to
+        // contain `"stop"` (e.g. `"text":"stop"`), killing a live session.
+        // Read before `handle` consumes the command value.
+        let is_stop = command.get("cmd").and_then(|value| value.as_str()) == Some("stop");
 
         let outcome = handle(&mut session, command).await;
         match outcome {
@@ -91,7 +96,7 @@ async fn async_main() {
                 );
             }
         }
-        if line.contains("\"stop\"") {
+        if is_stop {
             break;
         }
     }
