@@ -191,63 +191,69 @@ impl OcrEngine for RapidOcrEngine {
     }
 
     async fn read_text(&self, path: &Path) -> Result<String, ApplicationError> {
-        let engine = engine()?;
-
-        // A truncated or non-image file must surface here, before the engine
-        // sees it — the baseline forces a full decode with Pillow and maps the
-        // OSError to a 4xx (`ocr_image_undecodable`) rather than a 500.
-        if let Err(error) = decode_image(path) {
-            return Err(ApplicationError::StatusWithCode {
-                status: 409,
-                code: "ocr_image_undecodable",
-                message: "OCR image could not be decoded".to_string(),
-                details: serde_json::json!({ "reason": error }),
-            });
-        }
-
-        let engine = engine.clone();
         let path = path.to_path_buf();
-        // The engine is synchronous and CPU-bound. `spawn_blocking` is the
-        // natural offload, but it PANICS in a current-thread runtime
-        // (`#[tokio::test]`), so it cannot be used unconditionally. The
-        // blocking-pool path is only taken when one is available; otherwise
-        // the inference runs inline.
+        // The engine initialisation (model load, ~1-3s on first use), the full
+        // image decode and the inference are ALL synchronous and CPU-bound —
+        // they belong on the blocking pool together (audit remediation: only
+        // the inference used to be offloaded, so a cold start blocked a
+        // runtime worker for seconds). `spawn_blocking` PANICS in a
+        // current-thread runtime (`#[tokio::test]`), so the inline path stays
+        // for that case only.
         let outcome = match tokio::runtime::Handle::try_current() {
             Ok(handle) => {
                 if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
                     // No blocking pool to hand the work to — run it here.
-                    Ok(run_inference(&engine, &path))
+                    Ok(prepare_and_run(&path))
                 } else {
-                    handle
-                        .spawn_blocking(move || run_inference(&engine, &path))
-                        .await
+                    handle.spawn_blocking(move || prepare_and_run(&path)).await
                 }
             }
-            Err(_) => Ok(run_inference(&engine, &path)),
+            Err(_) => Ok(prepare_and_run(&path)),
         };
 
         match outcome {
             Ok(Ok(text)) => Ok(clean(&text)),
-            Ok(Err(message)) => {
-                // An inference failure is the baseline's `ocr_error`, whose
-                // `ICAError` default status is 500 (`errors.py:17` — audit
-                // OCR F2 measured the port answering 409 here).
-                if message.starts_with("Local OCR failed") {
-                    Err(ApplicationError::StatusWithCode {
-                        status: 500,
-                        code: "ocr_error",
-                        message,
-                        details: serde_json::json!({}),
-                    })
-                } else {
-                    Err(ApplicationError::Unavailable { message })
-                }
-            }
+            Ok(Err(message)) => Err(message),
             Err(error) => Err(ApplicationError::Unavailable {
                 message: format!("OCR task failed: {error}"),
             }),
         }
     }
+}
+
+/// One blocking-pool job: engine init, the decode guard and the inference.
+/// Each failure keeps the baseline's exact envelope (`ocr_unavailable` 503,
+/// `ocr_image_undecodable` 409, `ocr_error` 500).
+fn prepare_and_run(path: &Path) -> Result<String, ApplicationError> {
+    let engine = engine()?;
+
+    // A truncated or non-image file must surface here, before the engine
+    // sees it — the baseline forces a full decode with Pillow and maps the
+    // OSError to a 4xx (`ocr_image_undecodable`) rather than a 500.
+    if let Err(error) = decode_image(path) {
+        return Err(ApplicationError::StatusWithCode {
+            status: 409,
+            code: "ocr_image_undecodable",
+            message: "OCR image could not be decoded".to_string(),
+            details: serde_json::json!({ "reason": error }),
+        });
+    }
+
+    // An inference failure is the baseline's `ocr_error`, whose `ICAError`
+    // default status is 500 (`errors.py:17` — audit OCR F2 measured the port
+    // answering 409 here).
+    run_inference(&engine, path).map_err(|message| {
+        if message.starts_with("Local OCR failed") {
+            ApplicationError::StatusWithCode {
+                status: 500,
+                code: "ocr_error",
+                message,
+                details: serde_json::json!({}),
+            }
+        } else {
+            ApplicationError::Unavailable { message }
+        }
+    })
 }
 
 /// Run the inference and turn it into the joined text.

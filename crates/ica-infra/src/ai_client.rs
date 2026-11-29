@@ -285,8 +285,8 @@ impl AiDraftGenerator {
         self.persist(
             &model.model_id,
             &draft,
-            &egress_audit,
-            &generated_audit,
+            egress_audit,
+            generated_audit,
             request.scope.as_ref(),
         )
         .await
@@ -296,13 +296,15 @@ impl AiDraftGenerator {
     }
 
     /// One transaction: the egress audit, the draft row, the usage upsert and
-    /// the generation audit — the baseline commits them together.
+    /// the generation audit — the baseline commits them together. The audit
+    /// entries are consumed by value (no leak), and a MultiUser scope stamps
+    /// the acting identity so `GET /api/audit-events` can show the egress.
     async fn persist(
         &self,
         model_id: &str,
         draft: &GeneratedDraft,
-        egress_audit: &AuditEntry<'_>,
-        generated_audit: &AuditEntry<'_>,
+        egress_audit: AuditEntry<'_>,
+        generated_audit: AuditEntry<'_>,
         scope: Option<&ica_application::Scope>,
     ) -> Result<(), ica_application::ports::RepositoryError> {
         let mut tx = self
@@ -311,7 +313,11 @@ impl AiDraftGenerator {
             .begin()
             .await
             .map_err(crate::store::repo_error)?;
-        insert_audit(&mut tx, clone_entry(egress_audit))
+        let egress_audit = match scope {
+            Some(scope) => egress_audit.with_actor(&scope.actor_id, &scope.tenant_id),
+            None => egress_audit,
+        };
+        insert_audit(&mut tx, egress_audit)
             .await
             .map_err(crate::store::repo_error)?;
         sqlx::query(
@@ -372,30 +378,15 @@ impl AiDraftGenerator {
         )
         .await
         .map_err(crate::store::repo_error)?;
-        insert_audit(&mut tx, clone_entry(generated_audit))
+        let generated_audit = match scope {
+            Some(scope) => generated_audit.with_actor(&scope.actor_id, &scope.tenant_id),
+            None => generated_audit,
+        };
+        insert_audit(&mut tx, generated_audit)
             .await
             .map_err(crate::store::repo_error)?;
         tx.commit().await.map_err(crate::store::repo_error)
     }
-}
-
-/// Rebuild an audit entry with a `'static` lifetime for the insert (the
-/// event/entity fields are literals at the call sites; `insert_audit` stamps
-/// its own `created_at`).
-fn clone_entry(entry: &AuditEntry<'_>) -> AuditEntry<'static> {
-    AuditEntry {
-        event_type: leak_str(entry.event_type),
-        entity_type: entry.entity_type.map(leak_str),
-        entity_id: entry.entity_id.map(leak_str),
-        summary: entry.summary.clone(),
-        metadata: entry.metadata.clone(),
-    }
-}
-
-/// The audit entry's static fields are literals at the call sites, so a
-/// per-call leak is bounded and equivalent to the baseline's constants.
-fn leak_str(value: &str) -> &'static str {
-    Box::leak(value.to_string().into_boxed_str())
 }
 
 /// The full cause chain of a reqwest error, rendered like httpx's exception
@@ -459,7 +450,10 @@ async fn call_provider(
     let mut request = http
         .post(format!("{base_url}/chat/completions"))
         .bearer_auth(api_key)
-        .timeout(Duration::from_secs(timeout_secs.max(1) as u64))
+        // The configured per-model timeout is honoured, but a runaway value
+        // (e.g. a mistyped 86400) would pin one request — and its budget
+        // window — for a day. Clamp to a ceiling; the baseline default is 60.
+        .timeout(Duration::from_secs(timeout_secs.clamp(1, 600) as u64))
         .json(&payload);
     if provider_type == "opencode" {
         request = request
@@ -545,7 +539,13 @@ fn extract_json(text: &str) -> Result<serde_json::Value, ApplicationError> {
     let mut cleaned = cleaned.as_str();
     if cleaned.starts_with("```") {
         let stripped = cleaned.trim_matches('`');
-        let stripped = if stripped.len() >= 4 && stripped[..4].eq_ignore_ascii_case("json") {
+        // `get(..4)` refuses to slice into the middle of a multi-byte UTF-8
+        // character (a model can return "```你好…" where byte 4 is mid-char);
+        // a plain `stripped[..4]` would panic on such a response.
+        let stripped = if stripped
+            .get(..4)
+            .is_some_and(|head| head.eq_ignore_ascii_case("json"))
+        {
             &stripped[4..]
         } else {
             stripped
@@ -573,10 +573,14 @@ fn extract_json(text: &str) -> Result<serde_json::Value, ApplicationError> {
             match serde_json::from_str::<serde_json::Value>(&cleaned[start..=end]) {
                 Ok(parsed) => parsed,
                 Err(_) => {
+                    // `start` comes from `find('{')` and is always a char
+                    // boundary; the 200-byte clamp and any further boundary
+                    // fixups are `preview`'s job (a raw byte range would
+                    // panic on a multi-byte character at the cut).
                     return Err(ApplicationError::ProviderUnavailable {
                         message: "The AI response contained malformed JSON".to_string(),
                         details: serde_json::json!({
-                            "preview": preview(&cleaned[start..(start + 200).min(cleaned.len())]),
+                            "preview": preview(&cleaned[start..]),
                         }),
                     });
                 }
@@ -700,8 +704,13 @@ impl DraftGenerator for AiDraftGenerator {
                     reason: "manual_override".to_string(),
                     model,
                 };
-                drafts.push(
-                    self.generate_one(
+                // AUDIT remediation: each `generate_one` persists in its own
+                // transaction, so a failure on model N leaves models 1..N-1
+                // committed under a group id that the task never reaches.
+                // Remove the committed siblings before propagating — a
+                // failed comparison leaves NO half group behind.
+                let draft = match self
+                    .generate_one(
                         &request,
                         &candidate,
                         position.as_ref(),
@@ -710,8 +719,15 @@ impl DraftGenerator for AiDraftGenerator {
                         &decision,
                         Some(&group_id),
                     )
-                    .await?,
-                );
+                    .await
+                {
+                    Ok(draft) => draft,
+                    Err(error) => {
+                        compensate_group(&self.store, &group_id).await;
+                        return Err(error);
+                    }
+                };
+                drafts.push(draft);
             }
             return Ok(DraftGeneration::Group(drafts));
         }
@@ -742,5 +758,79 @@ impl DraftGenerator for AiDraftGenerator {
             )
             .await?;
         Ok(DraftGeneration::Single(Box::new(draft)))
+    }
+}
+
+/// AUDIT remediation: a comparison group whose later model failed must not
+/// leave the earlier siblings committed under a dangling `draft_group_id`.
+/// This best-effort sweep removes them; the egress audit rows stay, so the
+/// attempted generation remains answerable from the audit trail.
+async fn compensate_group(store: &SqliteStore, group_id: &str) {
+    match sqlx::query("DELETE FROM generated_drafts WHERE draft_group_id = ?")
+        .bind(group_id)
+        .execute(store.pool())
+        .await
+    {
+        Ok(outcome) => {
+            tracing::info!(
+                "comparison group {group_id} aborted: removed {} sibling draft(s)",
+                outcome.rows_affected()
+            );
+        }
+        Err(error) => {
+            tracing::warn!(
+                "comparison group {group_id} aborted but sibling cleanup failed: {error}"
+            );
+        }
+    }
+}
+
+/// Unit tests for the response-parsing edge cases the audit called out: the
+/// provider's text drives both slices, so a multi-byte character at the cut
+/// must degrade the reply instead of panicking the request task.
+#[cfg(test)]
+mod extract_json_tests {
+    use super::extract_json;
+
+    #[test]
+    fn plain_object_parses() {
+        let parsed = extract_json(r#"{"title": "hi"}"#).expect("object");
+        assert_eq!(parsed["title"], "hi");
+    }
+
+    #[test]
+    fn fenced_json_block_parses() {
+        let parsed = extract_json("```json\n{\"title\": \"hi\"}\n```").expect("object");
+        assert_eq!(parsed["title"], "hi");
+    }
+
+    #[test]
+    fn fenced_multibyte_head_never_panics() {
+        // Byte 4 of "```你好…" lands inside the 好 code point; the old
+        // `stripped[..4]` panicked here instead of returning an error.
+        let outcome = extract_json("```你好世界");
+        assert!(outcome.is_err(), "garbage stays an error, not a panic");
+    }
+
+    #[test]
+    fn malformed_object_preview_survives_multibyte_boundaries() {
+        // An object with both braces whose 200-byte cut lands inside a
+        // multi-byte char: the preview slice must clamp to a boundary like
+        // `preview()` does instead of panicking.
+        let body = format!("{{ \"a\": \"{}\", \"b\": }}", "你".repeat(120));
+        let outcome = extract_json(&body);
+        assert!(outcome.is_err(), "malformed stays an error");
+        let message = format!("{:?}", outcome.err().unwrap());
+        assert!(
+            message.contains("malformed"),
+            "the malformed-JSON branch produced the error: {message}"
+        );
+    }
+
+    #[test]
+    fn think_block_is_stripped_before_parsing() {
+        let parsed = extract_json("<think>notes { with braces }</think>{\"a\": 1}")
+            .expect("object after think strip");
+        assert_eq!(parsed["a"], 1);
     }
 }
