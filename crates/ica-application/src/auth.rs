@@ -174,12 +174,28 @@ pub async fn register(
             (tenant_id.to_string(), "member".to_string())
         }
         None => {
+            // AUDIT remediation: the previous "join the oldest tenant as a
+            // full member" default let any unauthenticated caller reach the
+            // whole recruiting archive. Registration stays the BOOTSTRAP
+            // path — when no tenant exists the first sign-up creates one and
+            // becomes its admin — and afterwards an explicit `tenant_id` is
+            // required. The id is an unguessable UUID the admin shares, so
+            // the join still needs knowledge a stranger does not have.
             let existing_tenant = repository
                 .get_default_tenant()
                 .await
                 .map_err(|error| error.application_error())?;
             match existing_tenant {
-                Some(tenant) => (tenant, "member".to_string()),
+                Some(_) => {
+                    return Err(ApplicationError::StatusWithCode {
+                        status: 403,
+                        code: "forbidden",
+                        message: "Open self-registration into an existing tenant is disabled: \
+                                  pass the tenant_id you were invited with"
+                            .to_string(),
+                        details: serde_json::json!({}),
+                    });
+                }
                 None => {
                     let id = repository
                         .insert_tenant("Default Tenant")
@@ -200,7 +216,7 @@ pub async fn register(
         return Err(email_conflict());
     }
 
-    let password_hash = security.hash_password(password).await;
+    let password_hash = security.hash_password(password).await?;
     let user = repository
         .insert_user(&UserData {
             id: String::new(),
@@ -303,7 +319,7 @@ async fn issue_pair(
 ) -> Result<IssuedTokens, ApplicationError> {
     let (access_token, expires_in) = security
         .create_access_token(&user.id, &user.tenant_id, &user.role)
-        .await;
+        .await?;
     let refresh_token = security.new_refresh_token().await;
     let token_hash = security.hash_refresh_token(&refresh_token).await;
     repository

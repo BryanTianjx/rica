@@ -88,6 +88,25 @@ fn parse_auth_required(value: Option<&str>) -> Result<bool, String> {
     }
 }
 
+/// MultiUser mode with an empty signing key is not "auth off", it is "auth
+/// forgeable": HS256 signs and verifies with the empty key, so anyone who
+/// learns a user id can mint that user's access token. The desktop host never
+/// hits this (it injects the OS-vault key via the environment before spawn),
+/// but a standalone `ICA_AUTH_MODE=multiuser` start without `JWT_SECRET` must
+/// fail here — before the database is touched or a listener opens — instead of
+/// running with forgeable tokens.
+fn validate_jwt_secret(mode: ica_api::auth::AuthMode, secret: &str) -> Result<(), String> {
+    if mode == ica_api::auth::AuthMode::MultiUser && secret.trim().is_empty() {
+        return Err(
+            "ICA_AUTH_MODE=multiuser requires a non-empty JWT_SECRET: HS256 with an empty \
+             key lets anyone mint a valid access token for any user. Set JWT_SECRET, or run \
+             through the desktop host, which loads the key from the OS credential store"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 /// SEC-04-A startup exposure policy: Local-only by default, explicit opt-in
 /// required for a remote bind, and still blocked until real auth ships.
 ///
@@ -137,6 +156,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let auth_required_raw = std::env::var(AUTH_REQUIRED_ENV).ok();
     let auth_required = parse_auth_required(auth_required_raw.as_deref())?;
     validate_bind_policy(&host, auth_required)?;
+    // One read, shared by the AuthCrypto adapter and the AppConfig echo below.
+    let jwt_secret = env_or("JWT_SECRET", "");
+    validate_jwt_secret(ica_api::auth::AuthMode::from_env(), &jwt_secret)?;
     if auth_required && !NETWORK_AUTHENTICATION_READY {
         tracing::warn!(
             "{AUTH_REQUIRED_ENV}=true is set but real multi-user authentication is not implemented; server stays Local-only on {host}"
@@ -292,7 +314,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         )),
         Arc::new(repository.clone()),
         Arc::new(ica_infra::auth_store::AuthCrypto {
-            jwt_secret: env_or("JWT_SECRET", ""),
+            jwt_secret: jwt_secret.clone(),
             access_token_minutes: env_or("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "15")
                 .parse()
                 .map_err(|error| {
@@ -356,7 +378,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             ai_daily_budget_cents,
             ai_budget_warning_threshold,
             database_path: database_path.clone(),
-            jwt_secret: env_or("JWT_SECRET", ""),
+            jwt_secret: jwt_secret.clone(),
             jwt_access_token_expire_minutes: env_or("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "15")
                 .parse()
                 .map_err(|error| {
@@ -608,5 +630,29 @@ mod tests {
                 "flip this only in SEC-04-B/C together with a real auth gate"
             );
         };
+    }
+
+    // ── MultiUser must refuse to start with a forgeable (empty) signing key ──
+
+    #[test]
+    fn jwt_guard_local_mode_tolerates_an_empty_secret() {
+        use ica_api::auth::AuthMode;
+        for secret in ["", "   "] {
+            validate_jwt_secret(AuthMode::Local, secret)
+                .expect("Local mode is loopback-only by policy and must still start");
+        }
+    }
+
+    #[test]
+    fn jwt_guard_multiuser_requires_a_non_empty_secret() {
+        use ica_api::auth::AuthMode;
+        for secret in ["", "   ", "\t"] {
+            let error = validate_jwt_secret(AuthMode::MultiUser, secret).unwrap_err();
+            assert!(error.contains("non-empty JWT_SECRET"), "{error}");
+            assert!(error.contains("HS256"), "{error}");
+        }
+        validate_jwt_secret(AuthMode::MultiUser, "contract-verify-hmac-secret")
+            .expect("a real secret starts");
+        validate_jwt_secret(AuthMode::MultiUser, " padded ").expect("trim, then accept");
     }
 }
