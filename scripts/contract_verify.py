@@ -261,7 +261,10 @@ def start_python_baseline() -> subprocess.Popen:
     env["DATABASE_URL"] = f"sqlite:///{WORK / 'python.db'}"
     env["ICA_DATA_DIR"] = str(WORK / "python-data")
     # W6: the token flow needs a real HMAC secret on both sides (the local
-    # default "" makes PyJWT refuse to sign, which 500s the login).
+    # default "" makes PyJWT refuse to sign, which 500s the login; the Rust
+    # side now fail-fasts on an empty secret in multiuser mode).
+    # TEST-ONLY VALUE: never copy into a deployment environment — it is a
+    # public constant in a public repository (audit remediation note).
     env["JWT_SECRET"] = "contract-verify-hmac-secret"
     # Backups are per side: the create/restore flows write under this
     # directory, and a shared one would let one side's files appear in the

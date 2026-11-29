@@ -12,9 +12,9 @@ description = "SQLite persistence adapters for the ICA backend (sqlx, runtime qu
 sha2 = { workspace = true }
 # W6 auth: bcrypt password hashing, HS256 access tokens, random refresh tokens
 # (the baseline uses passlib/bcrypt + PyJWT + secrets.token_urlsafe).
-bcrypt = "0.15"
-jsonwebtoken = "9"
-rand = "0.8"
+bcrypt.workspace = true
+jsonwebtoken.workspace = true
+rand.workspace = true
 # The outbound AI provider (W5 real DraftGenerator): OpenAI-compatible chat
 # completions over TLS; rustls keeps Linux/Windows builds off system OpenSSL.
 reqwest.workspace = true
@@ -61,7 +61,10 @@ tempfile.workspace = true
 #   * Linux    → no backend: the adapter uses the baseline's 0600-file fallback
 #                under `<data root>/secrets` instead (see secret_store.rs).
 # `crates/ica-infra/tests/secret_store_backend.rs` fails the build if the
-# platform backend is missing again.
+# platform backend is missing again. keyring (and `rusqlite`, bound to the
+# libsqlite3-sys sharing rule above) deliberately stay declared locally —
+# each needs target- or ABI-specific version pinning that a single workspace
+# entry cannot express (audit remediation note).
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 

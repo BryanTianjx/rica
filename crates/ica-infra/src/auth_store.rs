@@ -363,12 +363,20 @@ pub struct AuthCrypto {
 
 #[async_trait::async_trait]
 impl AuthSecurity for AuthCrypto {
-    async fn hash_password(&self, plain: &str) -> String {
+    async fn hash_password(
+        &self,
+        plain: &str,
+    ) -> Result<String, ica_application::ApplicationError> {
         let cost = self.bcrypt_cost;
         let plain = plain.to_string();
-        tokio::task::spawn_blocking(move || bcrypt::hash(plain, cost).unwrap_or_default())
+        tokio::task::spawn_blocking(move || bcrypt::hash(plain, cost))
             .await
-            .unwrap_or_default()
+            .map_err(|error| ica_application::ApplicationError::Unavailable {
+                message: format!("password hashing task failed: {error}"),
+            })?
+            .map_err(|error| ica_application::ApplicationError::Unavailable {
+                message: format!("password hashing failed: {error}"),
+            })
     }
 
     async fn verify_password(&self, plain: &str, hash: &str) -> bool {
@@ -384,7 +392,7 @@ impl AuthSecurity for AuthCrypto {
         user_id: &str,
         tenant_id: &str,
         role: &str,
-    ) -> (String, i64) {
+    ) -> Result<(String, i64), ica_application::ApplicationError> {
         let now = Utc::now();
         let expires_in = self.access_token_minutes * 60;
         let claims = serde_json::json!({
@@ -400,8 +408,10 @@ impl AuthSecurity for AuthCrypto {
             &claims,
             &jsonwebtoken::EncodingKey::from_secret(self.jwt_secret.as_bytes()),
         )
-        .unwrap_or_default();
-        (token, expires_in)
+        .map_err(|error| ica_application::ApplicationError::Unavailable {
+            message: format!("access token signing failed: {error}"),
+        })?;
+        Ok((token, expires_in))
     }
 
     async fn new_refresh_token(&self) -> String {

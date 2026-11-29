@@ -348,7 +348,10 @@ fn sidecar_spec(
     ];
     if multiuser {
         env.push(("AUTH_MODE".to_string(), "multiuser".to_string()));
-        env.push(("JWT_SECRET".to_string(), BOOT.get().map(|b| b.jwt_secret.clone()).unwrap_or_default()));
+        env.push((
+            "JWT_SECRET".to_string(),
+            BOOT.get().map(|b| b.jwt_secret.clone()).unwrap_or_default(),
+        ));
     }
     Some(ProcessSpec {
         kind: ManagedKind::PythonSidecar,
@@ -387,6 +390,24 @@ fn mime_of(file: &std::path::Path) -> &'static str {
         .find(|(e, _)| *e == format!(".{ext}"))
         .map(|(_, m)| *m)
         .unwrap_or("application/octet-stream")
+}
+
+/// The CSP the UI window actually runs under. `tauri.conf.json` only declares
+/// it for the built-in `tauri://` protocol — Tauri 2.x injects the header in
+/// its own asset handler, while this custom `ica://` scheme's responses pass
+/// through verbatim. Serving the UI without a CSP would leave the window with
+/// no script/style restrictions, so this handler adds the same policy itself
+/// (kept in sync with `tauri.conf.json` §application > security > csp).
+const UI_CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
+                      style-src 'self' 'unsafe-inline'; font-src 'self'";
+
+/// Builder for every static-UI response of the `ica://` scheme: CSP (see
+/// [`UI_CSP`]) plus `nosniff` so a mislabelled asset cannot be reinterpreted.
+/// API-forward responses keep their own header allowlist and are untouched.
+fn ui_response_builder() -> tauri::http::response::Builder {
+    tauri::http::Response::builder()
+        .header("Content-Security-Policy", UI_CSP)
+        .header("X-Content-Type-Options", "nosniff")
 }
 
 fn handle_ica(
@@ -468,10 +489,8 @@ fn handle_ica(
                 .map(|(_, value)| value.as_str())
                 .unwrap_or_default()
                 .to_string();
-            let verified = ica_desktop::internal_assertion::verify_access_bearer(
-                &bearer,
-                &boot.jwt_secret,
-            );
+            let verified =
+                ica_desktop::internal_assertion::verify_access_bearer(&bearer, &boot.jwt_secret);
             match verified.and_then(|identity| {
                 ica_desktop::internal_assertion::mint_assertion_now(
                     &bearer,
@@ -538,7 +557,7 @@ fn handle_ica(
     // component still passes the prefix check while the OS resolves it
     // outside the UI directory.
     if rel.contains("..") || rel.contains('\\') || rel.contains('%') || rel.contains(':') {
-        return tauri::http::Response::builder()
+        return ui_response_builder()
             .status(403)
             .body(b"forbidden".to_vec())
             .unwrap();
@@ -554,11 +573,11 @@ fn handle_ica(
     });
     if let Some(served) = existing {
         return match std::fs::read(&served) {
-            Ok(data) => tauri::http::Response::builder()
+            Ok(data) => ui_response_builder()
                 .header("content-type", mime_of(&file))
                 .body(data)
                 .unwrap(),
-            Err(_) => tauri::http::Response::builder()
+            Err(_) => ui_response_builder()
                 .status(404)
                 .body(b"not found".to_vec())
                 .unwrap(),
@@ -571,17 +590,17 @@ fn handle_ica(
     // an extension) still 404 so missing files stay diagnosable.
     if !rel.contains('.') {
         return match std::fs::read(ui_dir.join("index.html")) {
-            Ok(data) => tauri::http::Response::builder()
+            Ok(data) => ui_response_builder()
                 .header("content-type", "text/html")
                 .body(data)
                 .unwrap(),
-            Err(_) => tauri::http::Response::builder()
+            Err(_) => ui_response_builder()
                 .status(500)
                 .body(b"ui shell missing".to_vec())
                 .unwrap(),
         };
     }
-    tauri::http::Response::builder()
+    ui_response_builder()
         .status(404)
         .body(b"not found".to_vec())
         .unwrap()
@@ -814,9 +833,14 @@ fn main() {
             app_name: "ICA Personal".to_string(),
             ai_enabled: false,
             ocr_upload_dir: std::path::Path::new(&data_root).join("ocr"),
-            ai_provider: "openai_compatible".to_string(),
-            ai_model: "glm-4-flash".to_string(),
-            ai_base_url: "https://open.bigmodel.cn/api/paas/v4".to_string(),
+            // AUDIT remediation: these host-side values are PLACEHOLDERS — no
+            // vendor endpoint or model is baked into the shell. The effective
+            // AI configuration always comes from the database (the settings
+            // panel's provider presets write there); these defaults only
+            // satisfy the struct until the settings row is read.
+            ai_provider: String::new(),
+            ai_model: String::new(),
+            ai_base_url: String::new(),
             ai_include_candidate_name: false,
             database_url: ica_database_url.clone(),
             backup_dir: std::path::Path::new(&data_root)
@@ -1203,5 +1227,54 @@ mod protocol_boundary_tests {
         );
         assert_eq!(parse_listening("{}"), None);
         assert_eq!(parse_listening("not json"), None);
+    }
+
+    // ── CSP: the custom `ica://` scheme carries the policy itself ───────────
+
+    fn header_of(uri: &str, ui_dir: &PathBuf, log: &PathBuf, name: &str) -> Option<String> {
+        let response = handle_ica(req(uri), ui_dir, log);
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.to_string())
+    }
+
+    #[test]
+    fn every_ui_response_carries_the_csp_and_nosniff_headers() {
+        let ui = ui_fixture("csp");
+        let log = next_log(&ui);
+        // The shell (SPA fallback), a real asset, and an error path all go
+        // through the same builder, so one policy covers every ica:// reply.
+        for uri in [
+            "ica://localhost/",
+            "ica://localhost/assets/app.js",
+            "ica://localhost/missing.js",
+            "ica://localhost/../escape.js",
+        ] {
+            let csp = header_of(uri, &ui, &log, "Content-Security-Policy")
+                .unwrap_or_else(|| panic!("no CSP header on {uri}"));
+            assert!(csp.contains("default-src 'self'"), "{uri}: {csp}");
+            let nosniff = header_of(uri, &ui, &log, "X-Content-Type-Options")
+                .unwrap_or_else(|| panic!("no nosniff header on {uri}"));
+            assert_eq!(nosniff, "nosniff", "{uri}");
+        }
+    }
+
+    #[test]
+    fn csp_matches_the_tauri_conf_declaration() {
+        // Both sides must say the same thing: the conf value is dead for a
+        // custom scheme, and drift here would silently change the window's
+        // real policy. Parse the one-line conf value instead of guessing.
+        let conf = include_str!("../tauri.conf.json");
+        let declared = conf
+            .lines()
+            .find(|line| line.contains("\"csp\""))
+            .expect("tauri.conf.json declares a csp");
+        let value = declared
+            .split('"')
+            .nth(3)
+            .expect("csp line holds a quoted value");
+        assert_eq!(UI_CSP, value);
     }
 }

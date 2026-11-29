@@ -40,6 +40,15 @@ mod tests {
 
     /// Compile-time pin: the webview file must exist and its phase union must
     /// declare every canonical name as a quoted string literal.
+    ///
+    /// AUDIT note: this is a SOURCE pin, not a text contract — moving or
+    /// renaming the pinned files breaks this crate's build and, through it,
+    /// the whole gate. The pinned set is listed here so the coupling is
+    /// discoverable before a rename:
+    ///   * `frontend/src/auth/auth-state.ts`  (auth phase union, pinned here)
+    ///   * `desktop/tauri-host/src/main.rs`   (proxy header allowlist use,
+    ///     pinned in `proxy_headers.rs`)
+    ///   * `crates/ica-desktop/src/proxy.rs`  (pinned in `proxy_headers.rs`)
     const FRONTEND_STATE: &str = include_str!("../../../frontend/src/auth/auth-state.ts");
 
     #[test]

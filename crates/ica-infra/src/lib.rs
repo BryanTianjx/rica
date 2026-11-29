@@ -47,13 +47,6 @@ pub use db::{connect, table_names, DatabaseUrl, DatabaseUrlError};
 pub use store::SqliteStore;
 pub use time::parse_sqlite_datetime;
 
-/// R0's name for the adapter.
-///
-/// It is the same object as [`SqliteStore`]: `positions` was the only aggregate
-/// R0 served, so the name is kept rather than churning every call site while the
-/// other waves land.
-pub type SqlitePositionRepository = SqliteStore;
-
 /// The connection pool type, re-exported so the binary crate never needs a
 /// direct `sqlx` dependency (and therefore cannot grow SQL of its own).
 pub use sqlx::SqlitePool;

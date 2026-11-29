@@ -625,6 +625,20 @@ pub trait FollowUpRepository: Send + Sync {
         status: FollowUpTaskStatus,
     ) -> Result<Option<FollowUpTask>, RepositoryError>;
 
+    /// The scoped reuse: the audit event is attributed to the acting user and
+    /// the existence check runs inside the audit transaction. The default
+    /// delegates to [`Self::mark_reused`] so existing implementations (test
+    /// doubles) keep compiling; the SQL adapter overrides it.
+    async fn mark_reused_scoped(
+        &self,
+        id: &str,
+        status: FollowUpTaskStatus,
+        scope: &crate::Scope,
+    ) -> Result<Option<FollowUpTask>, RepositoryError> {
+        let _ = scope;
+        self.mark_reused(id, status).await
+    }
+
     /// Apply a PATCH (the status machine has already been validated by the
     /// application) and write `follow_up.task_updated`.
     async fn update(
@@ -1617,6 +1631,12 @@ pub trait AiUsageRepository: Send + Sync {
 /// DPAPI on Windows, Keychain on macOS. The project ruling for this port is
 /// the OS credential store (the `keyring` adapter); tests use an in-memory
 /// fake so no run ever writes the operator's real credential vault.
+///
+/// Known trade-off (audit note, accepted): the adapter's `async fn`s run the
+/// OS keyring / 0600-file calls inline instead of on the blocking pool. The
+/// operations are single-digit-millisecond and sit off the per-request hot
+/// path (key resolution per AI generate); `spawn_blocking` would be the
+/// stricter form if a platform backend ever turns out to be slow.
 #[async_trait]
 pub trait SecretStore: Send + Sync {
     /// Persist one slot. Failures surface as 500s, never as silent loss.
@@ -1718,9 +1738,13 @@ pub trait AuthRepository: Send + Sync {
 
 /// The crypto seam (W6): bcrypt hashing, HS256 access tokens, refresh-token
 /// generation. Implemented by the infra adapter; tests can fake it.
+///
+/// Hashing and signing fail loudly: a silently-empty password hash would
+/// store an account that can never log in, and an empty access token would be
+/// a 200 that no request can authenticate with (audit remediation).
 #[async_trait]
 pub trait AuthSecurity: Send + Sync {
-    async fn hash_password(&self, plain: &str) -> String;
+    async fn hash_password(&self, plain: &str) -> Result<String, crate::ApplicationError>;
     async fn verify_password(&self, plain: &str, hash: &str) -> bool;
     /// `(token, expires_in_seconds)`.
     async fn create_access_token(
@@ -1728,7 +1752,7 @@ pub trait AuthSecurity: Send + Sync {
         user_id: &str,
         tenant_id: &str,
         role: &str,
-    ) -> (String, i64);
+    ) -> Result<(String, i64), crate::ApplicationError>;
     async fn new_refresh_token(&self) -> String;
     async fn hash_refresh_token(&self, token: &str) -> String;
     /// The refresh-token lifetime in days (`jwt_refresh_token_expire_days`).

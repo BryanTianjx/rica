@@ -202,6 +202,32 @@ async fn fetch_one_draft(
     row.map(DraftRow::into_draft).transpose()
 }
 
+/// The single-draft fetch with optional tenant/owner predicates. `None` is the
+/// documented Local mode (no filtering); `Some` forces the scope predicates so
+/// the scoped write paths check authorization and write in ONE transaction.
+async fn fetch_one_draft_in_scope(
+    connection: &mut SqliteConnection,
+    id: &str,
+    scope: Option<&Scope>,
+) -> Result<Option<GeneratedDraft>, RepositoryError> {
+    let mut sql = format!("{SELECT_COLUMNS} WHERE id = ?");
+    if scope.is_some() {
+        sql.push_str(" AND tenant_id = ?");
+    }
+    if scope.map(|s| !s.is_admin).unwrap_or(false) {
+        sql.push_str(" AND owner_id = ?");
+    }
+    let mut query = sqlx::query_as::<_, DraftRow>(sqlx::AssertSqlSafe(sql)).bind(id);
+    if let Some(scope) = scope {
+        query = query.bind(&scope.tenant_id);
+        if !scope.is_admin {
+            query = query.bind(&scope.actor_id);
+        }
+    }
+    let row: Option<DraftRow> = query.fetch_optional(connection).await.map_err(repo_error)?;
+    row.map(DraftRow::into_draft).transpose()
+}
+
 /// The W3 AI generator: no provider is configured, so every call answers the
 /// baseline's exact not-configured error (503 `ai_provider_error`, measured in
 /// `docs/contract-baseline/w3-python-facts.md` §5).
@@ -434,8 +460,113 @@ impl DraftRepository for SqliteStore {
         message_text: Option<String>,
         objective: Option<String>,
     ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.update_draft_inner(id, message_text, objective, None)
+            .await
+    }
+
+    async fn approve(
+        &self,
+        id: &str,
+        approved_at: DateTime<Utc>,
+        note: Option<String>,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.approve_draft_inner(id, approved_at, note, None).await
+    }
+
+    async fn reject(
+        &self,
+        id: &str,
+        rejected_at: DateTime<Utc>,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.reject_draft_inner(id, rejected_at, None).await
+    }
+
+    async fn copy(
+        &self,
+        id: &str,
+        copied_at: DateTime<Utc>,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.copy_draft_inner(id, copied_at, None).await
+    }
+
+    async fn supersede_others(
+        &self,
+        group_id: &str,
+        selected_id: &str,
+        rejected_at: DateTime<Utc>,
+    ) -> Result<Vec<GeneratedDraft>, RepositoryError> {
+        self.supersede_others_inner(group_id, selected_id, rejected_at, None)
+            .await
+    }
+
+    // SEC-04: every scoped write carries its predicates INSIDE the write
+    // transaction (see the `*_draft_inner` methods), so an out-of-scope id
+    // reports "missing" and never mutates another tenant's draft — and a row
+    // concurrently moved out of scope matches zero rows instead of being
+    // written after a check-then-act window.
+
+    async fn update_scoped(
+        &self,
+        id: &str,
+        message_text: Option<String>,
+        objective: Option<String>,
+        scope: &Scope,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.update_draft_inner(id, message_text, objective, Some(scope))
+            .await
+    }
+
+    async fn approve_scoped(
+        &self,
+        id: &str,
+        approved_at: DateTime<Utc>,
+        note: Option<String>,
+        scope: &Scope,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.approve_draft_inner(id, approved_at, note, Some(scope))
+            .await
+    }
+
+    async fn reject_scoped(
+        &self,
+        id: &str,
+        rejected_at: DateTime<Utc>,
+        scope: &Scope,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.reject_draft_inner(id, rejected_at, Some(scope)).await
+    }
+
+    async fn copy_scoped(
+        &self,
+        id: &str,
+        copied_at: DateTime<Utc>,
+        scope: &Scope,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
+        self.copy_draft_inner(id, copied_at, Some(scope)).await
+    }
+
+    async fn supersede_others_scoped(
+        &self,
+        group_id: &str,
+        selected_id: &str,
+        rejected_at: DateTime<Utc>,
+        scope: &Scope,
+    ) -> Result<Vec<GeneratedDraft>, RepositoryError> {
+        self.supersede_others_inner(group_id, selected_id, rejected_at, Some(scope))
+            .await
+    }
+}
+
+impl SqliteStore {
+    async fn update_draft_inner(
+        &self,
+        id: &str,
+        message_text: Option<String>,
+        objective: Option<String>,
+        actor: Option<&Scope>,
+    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
-        let Some(current) = fetch_one_draft(&mut tx, id).await? else {
+        let Some(current) = fetch_one_draft_in_scope(&mut tx, id, actor).await? else {
             return Ok(None);
         };
         // `message_text` present: the wording was touched, `is_edited` marks it
@@ -472,26 +603,29 @@ impl DraftRepository for SqliteStore {
         .await
         .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new("draft.edited", "draft", id, "Edited draft text"),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new("draft.edited", "draft", id, "Edited draft text");
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
         let mut connection = self.pool().acquire().await.map_err(repo_error)?;
-        fetch_one_draft(&mut connection, id).await
+        fetch_one_draft_in_scope(&mut connection, id, actor).await
     }
 
-    async fn approve(
+    async fn approve_draft_inner(
         &self,
         id: &str,
         approved_at: DateTime<Utc>,
         note: Option<String>,
+        actor: Option<&Scope>,
     ) -> Result<Option<GeneratedDraft>, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
-        if fetch_one_draft(&mut tx, id).await?.is_none() {
+        if fetch_one_draft_in_scope(&mut tx, id, actor)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
         sqlx::query(concat!(
@@ -505,31 +639,34 @@ impl DraftRepository for SqliteStore {
         .await
         .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "draft.approved",
-                "draft",
-                id,
-                "Approved draft (approval only — no message was sent)",
-            )
-            .with_metadata(json!({ "note": note })),
+        let mut entry = AuditEntry::new(
+            "draft.approved",
+            "draft",
+            id,
+            "Approved draft (approval only — no message was sent)",
         )
-        .await
-        .map_err(repo_error)?;
+        .with_metadata(json!({ "note": note }));
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
         let mut connection = self.pool().acquire().await.map_err(repo_error)?;
-        fetch_one_draft(&mut connection, id).await
+        fetch_one_draft_in_scope(&mut connection, id, actor).await
     }
 
-    async fn reject(
+    async fn reject_draft_inner(
         &self,
         id: &str,
         rejected_at: DateTime<Utc>,
+        actor: Option<&Scope>,
     ) -> Result<Option<GeneratedDraft>, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
-        if fetch_one_draft(&mut tx, id).await?.is_none() {
+        if fetch_one_draft_in_scope(&mut tx, id, actor)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
         sqlx::query(concat!(
@@ -543,25 +680,28 @@ impl DraftRepository for SqliteStore {
         .await
         .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new("draft.rejected", "draft", id, "Rejected draft"),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new("draft.rejected", "draft", id, "Rejected draft");
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
         let mut connection = self.pool().acquire().await.map_err(repo_error)?;
-        fetch_one_draft(&mut connection, id).await
+        fetch_one_draft_in_scope(&mut connection, id, actor).await
     }
 
-    async fn copy(
+    async fn copy_draft_inner(
         &self,
         id: &str,
         copied_at: DateTime<Utc>,
+        actor: Option<&Scope>,
     ) -> Result<Option<GeneratedDraft>, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
-        if fetch_one_draft(&mut tx, id).await?.is_none() {
+        if fetch_one_draft_in_scope(&mut tx, id, actor)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
         sqlx::query(concat!(
@@ -575,38 +715,48 @@ impl DraftRepository for SqliteStore {
         .await
         .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "draft.copied",
-                "draft",
-                id,
-                "Copied draft (copy is not a send)",
-            ),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new(
+            "draft.copied",
+            "draft",
+            id,
+            "Copied draft (copy is not a send)",
+        );
+        if let Some(scope) = actor {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
         let mut connection = self.pool().acquire().await.map_err(repo_error)?;
-        fetch_one_draft(&mut connection, id).await
+        fetch_one_draft_in_scope(&mut connection, id, actor).await
     }
 
-    async fn supersede_others(
+    async fn supersede_others_inner(
         &self,
         group_id: &str,
         selected_id: &str,
         rejected_at: DateTime<Utc>,
+        actor: Option<&Scope>,
     ) -> Result<Vec<GeneratedDraft>, RepositoryError> {
         let mut tx = self.pool().begin().await.map_err(repo_error)?;
-        let others: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM generated_drafts WHERE draft_group_id = ? AND id != ?",
-        )
-        .bind(group_id)
-        .bind(selected_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(repo_error)?;
+        let mut others_sql =
+            "SELECT id FROM generated_drafts WHERE draft_group_id = ? AND id != ?".to_string();
+        if actor.is_some() {
+            others_sql.push_str(" AND tenant_id = ?");
+        }
+        if actor.map(|scope| !scope.is_admin).unwrap_or(false) {
+            others_sql.push_str(" AND owner_id = ?");
+        }
+        let mut others_query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(others_sql))
+            .bind(group_id)
+            .bind(selected_id);
+        if let Some(scope) = actor {
+            others_query = others_query.bind(&scope.tenant_id);
+            if !scope.is_admin {
+                others_query = others_query.bind(&scope.actor_id);
+            }
+        }
+        let others: Vec<String> = others_query.fetch_all(&mut *tx).await.map_err(repo_error)?;
         for id in &others {
             sqlx::query(concat!(
                 "UPDATE generated_drafts SET status = 'rejected', rejected_at = ?,",
@@ -618,101 +768,40 @@ impl DraftRepository for SqliteStore {
             .execute(&mut *tx)
             .await
             .map_err(repo_error)?;
-            insert_audit(
-                &mut tx,
-                AuditEntry::new(
-                    "draft.rejected",
-                    "draft",
-                    id,
-                    "Draft rejected as superseded by a group member",
-                )
-                .with_metadata(json!({
-                    "superseded_by": selected_id,
-                    "reason": "superseded_by_group_member",
-                })),
+            let mut entry = AuditEntry::new(
+                "draft.rejected",
+                "draft",
+                id,
+                "Draft rejected as superseded by a group member",
             )
-            .await
-            .map_err(repo_error)?;
+            .with_metadata(json!({
+                "superseded_by": selected_id,
+                "reason": "superseded_by_group_member",
+            }));
+            if let Some(scope) = actor {
+                entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+            }
+            insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         }
         tx.commit().await.map_err(repo_error)?;
 
+        let mut read_sql = format!("{SELECT_COLUMNS} WHERE draft_group_id = ?");
+        if actor.is_some() {
+            read_sql.push_str(" AND tenant_id = ?");
+        }
+        if actor.map(|scope| !scope.is_admin).unwrap_or(false) {
+            read_sql.push_str(" AND owner_id = ?");
+        }
+        let mut read = sqlx::query_as::<_, DraftRow>(sqlx::AssertSqlSafe(read_sql)).bind(group_id);
+        if let Some(scope) = actor {
+            read = read.bind(&scope.tenant_id);
+            if !scope.is_admin {
+                read = read.bind(&scope.actor_id);
+            }
+        }
         let mut connection = self.pool().acquire().await.map_err(repo_error)?;
-        let rows: Vec<DraftRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "{SELECT_COLUMNS} WHERE draft_group_id = ?"
-        )))
-        .bind(group_id)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(repo_error)?;
+        let rows: Vec<DraftRow> = read.fetch_all(&mut *connection).await.map_err(repo_error)?;
         rows.into_iter().map(DraftRow::into_draft).collect()
-    }
-
-    // SEC-04: every write is guarded by a scoped lookup so an out-of-scope id
-    // reports "missing" and never mutates another tenant's draft.
-
-    async fn update_scoped(
-        &self,
-        id: &str,
-        message_text: Option<String>,
-        objective: Option<String>,
-        scope: &Scope,
-    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
-        if self.find_scoped(id, scope).await?.is_none() {
-            return Ok(None);
-        }
-        self.update(id, message_text, objective).await
-    }
-
-    async fn approve_scoped(
-        &self,
-        id: &str,
-        approved_at: DateTime<Utc>,
-        note: Option<String>,
-        scope: &Scope,
-    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
-        if self.find_scoped(id, scope).await?.is_none() {
-            return Ok(None);
-        }
-        self.approve(id, approved_at, note).await
-    }
-
-    async fn reject_scoped(
-        &self,
-        id: &str,
-        rejected_at: DateTime<Utc>,
-        scope: &Scope,
-    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
-        if self.find_scoped(id, scope).await?.is_none() {
-            return Ok(None);
-        }
-        self.reject(id, rejected_at).await
-    }
-
-    async fn copy_scoped(
-        &self,
-        id: &str,
-        copied_at: DateTime<Utc>,
-        scope: &Scope,
-    ) -> Result<Option<GeneratedDraft>, RepositoryError> {
-        if self.find_scoped(id, scope).await?.is_none() {
-            return Ok(None);
-        }
-        self.copy(id, copied_at).await
-    }
-
-    async fn supersede_others_scoped(
-        &self,
-        group_id: &str,
-        selected_id: &str,
-        rejected_at: DateTime<Utc>,
-        scope: &Scope,
-    ) -> Result<Vec<GeneratedDraft>, RepositoryError> {
-        let group = self.find_group_scoped(group_id, scope).await?;
-        if !group.iter().any(|draft| draft.id == selected_id) {
-            return Ok(Vec::new());
-        }
-        self.supersede_others(group_id, selected_id, rejected_at)
-            .await
     }
 }
 

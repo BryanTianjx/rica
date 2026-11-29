@@ -39,11 +39,33 @@ async fn the_first_registration_bootstraps_a_tenant_and_admin_role() {
         .expect("tenant row");
     assert_eq!(name, "Default Tenant");
 
-    // The second registration joins as member.
-    let second = post(
+    // AUDIT remediation: open self-join is disabled once a tenant exists —
+    // the previous default made every unauthenticated local caller a full
+    // member of the archive. Joining now requires the (unguessable) tenant
+    // id, which the second registration passes explicitly.
+    let open_join = post(
         app.clone(),
         "/api/auth/register",
         r#"{"email":"member@example.com","password":"long-enough","display_name":"Member"}"#,
+    )
+    .await;
+    assert_eq!(open_join.status, 403);
+    assert_eq!(open_join.body["error"]["code"], "forbidden");
+    assert!(
+        open_join.body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("tenant_id"),
+        "the refusal names the required field"
+    );
+
+    // Joining an existing tenant WITH its id works and stamps member.
+    let second = post(
+        app.clone(),
+        "/api/auth/register",
+        &format!(
+            r#"{{"email":"member@example.com","password":"long-enough","display_name":"Member","tenant_id":"{tenant_id}"}}"#
+        ),
     )
     .await;
     assert_eq!(second.status, 201);
@@ -51,11 +73,15 @@ async fn the_first_registration_bootstraps_a_tenant_and_admin_role() {
     assert_eq!(second.body["tenant_id"], user["tenant_id"], "same tenant");
     assert_eq!(second.body["display_name"], "Member");
 
-    // Duplicate email: the coded conflict.
+    // Duplicate email: the coded conflict. The tenant lookup precedes it in
+    // the baseline's validation order, so the join request names the tenant
+    // explicitly (open self-join is refused before the email check).
     let dup = post(
         app.clone(),
         "/api/auth/register",
-        r#"{"email":"owner@example.com","password":"long-enough"}"#,
+        &format!(
+            r#"{{"email":"owner@example.com","password":"long-enough","tenant_id":"{tenant_id}"}}"#
+        ),
     )
     .await;
     assert_eq!(dup.status, 409);
@@ -228,7 +254,8 @@ async fn shares_upsert_on_recipient_and_resource() {
     let recipient = post(
         app.clone(),
         "/api/auth/register",
-        r#"{"email":"colleague@example.com","password":"long-enough"}"#,
+        // A tenant exists (the seeded local identity), so the join names it.
+        r#"{"email":"colleague@example.com","password":"long-enough","tenant_id":"00000000-0000-0000-0000-000000000000"}"#,
     )
     .await;
     let recipient_id = recipient.body["id"].as_str().expect("id").to_string();

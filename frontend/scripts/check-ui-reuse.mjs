@@ -570,7 +570,7 @@ function metricsOf(checks) {
   // models separately).
   const stringStatusProps = [];
   for (const file of sourceFiles) {
-    if (/\/types\.ts$/.test(file)) continue;
+    if (file.endsWith('/types.ts')) continue;
     if (!/\/(components|hooks|pages)\//.test(file)) continue;
     const text = read(file);
     for (const m of text.matchAll(/\bstatus: string\b/g)) {

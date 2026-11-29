@@ -289,17 +289,16 @@ impl BrowserExtractionRepository for SqliteStore {
         .await
         .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "candidate.created",
-                "candidate",
-                &candidate_id,
-                "Created candidate",
-            ),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new(
+            "candidate.created",
+            "candidate",
+            &candidate_id,
+            "Created candidate",
+        );
+        if let Some(scope) = scope {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
 
         sqlx::query(
             "UPDATE browser_candidate_extractions SET candidate_id = ?, status = 'confirmed', \
@@ -332,30 +331,31 @@ impl BrowserExtractionRepository for SqliteStore {
         let mut fields_written: Vec<String> =
             fields.iter().map(|(name, _)| name.to_string()).collect();
         fields_written.sort();
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "browser.candidate_extraction.confirmed",
-                "candidate",
-                &candidate_id,
-                "Confirmed a browser extraction into the candidate archive",
-            )
-            .with_metadata(serde_json::json!({
-                "extraction_id": draft.id,
-                "import_session_id": session_id,
-                "session_id": draft.session_id,
-                "snapshot_action_id": draft.snapshot_action_id,
-                "source_url": draft.source_url,
-                "snapshot_sha256": draft.snapshot_sha256,
-                "review_digest": draft.review_digest,
-                "duplicate_kind": draft.duplicate_kind,
-                "duplicate_override": request.confirm_duplicate,
-                "fields_written": fields_written,
-                "position_id": request.position_id,
-            })),
+        let mut confirmed_entry = AuditEntry::new(
+            "browser.candidate_extraction.confirmed",
+            "candidate",
+            &candidate_id,
+            "Confirmed a browser extraction into the candidate archive",
         )
-        .await
-        .map_err(repo_error)?;
+        .with_metadata(serde_json::json!({
+            "extraction_id": draft.id,
+            "import_session_id": session_id,
+            "session_id": draft.session_id,
+            "snapshot_action_id": draft.snapshot_action_id,
+            "source_url": draft.source_url,
+            "snapshot_sha256": draft.snapshot_sha256,
+            "review_digest": draft.review_digest,
+            "duplicate_kind": draft.duplicate_kind,
+            "duplicate_override": request.confirm_duplicate,
+            "fields_written": fields_written,
+            "position_id": request.position_id,
+        }));
+        if let Some(scope) = scope {
+            confirmed_entry = confirmed_entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, confirmed_entry)
+            .await
+            .map_err(repo_error)?;
 
         tx.commit().await.map_err(repo_error)?;
 

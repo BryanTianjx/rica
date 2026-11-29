@@ -79,6 +79,11 @@ regex = "1"
 # sqlx 0.9.1's SQLite driver accepts libsqlite3-sys <0.41, so it can share the
 # patched 0.40.x required by rusqlite 0.43 (RUSTSEC-2026-0459).
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "derive"] }
+# Auth crypto (SEC-04-B/C): bcrypt hashing + HS256 signing. Single-sourced
+# here (audit remediation — ica-infra/api/desktop each declared their own).
+jsonwebtoken = "9"
+bcrypt = "0.15"
+rand = "0.8"
 # Primary keys are UUID4 strings, exactly like the Python `new_uuid()`.
 uuid = { version = "1", features = ["v4"] }
 

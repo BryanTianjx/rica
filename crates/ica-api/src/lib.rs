@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod error;
 pub mod extract;
+pub mod host_guard;
 pub mod http_parity;
 pub mod routes;
 pub mod state;
@@ -18,8 +19,12 @@ pub mod state;
 pub use ica_contracts::{body, dto, query};
 
 pub use error::ApiError;
+// Consumed by ica-server (`use ica_api::{AiBudgetSettings, …}`, `AI_KEY_SLOT`
+// for the secrets slot): keep until a downstream cleanup re-routes them.
 pub use ica_application::AiBudgetSettings;
 pub use ica_application::AI_KEY_SLOT;
+// `ValidationIssue` has no consumer through this alias (application has its
+// own validator type); kept for the established `ica_api::` import path.
 pub use ica_contracts::error::ValidationIssue;
 pub use routes::{router, router_with_mode};
 pub use state::{AppConfig, AppState};

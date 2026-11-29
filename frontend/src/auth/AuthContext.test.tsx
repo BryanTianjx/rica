@@ -2,7 +2,7 @@
  * SEC-03 AuthContext + desktop lifecycle tests.
  *
  * The "restart" cases unmount and remount the provider over the same
- * localStorage (the webview reload) and a simulated backend whose token pair
+ * sessionStorage (the webview reload) and a simulated backend whose token pair
  * survives the process boundary — the desktop login → close → restart →
  * recovery → expiry → refresh failure → logout sequence from plan §5.8.
  */
@@ -46,7 +46,7 @@ interface Pair {
   expires_in: number;
 }
 
-/** A tiny in-memory auth service: tokens live in localStorage, so a provider
+/** A tiny in-memory auth service: tokens live in sessionStorage, so a provider
  * remount sees them exactly as a restarted Tauri webview would. */
 function fakeServer(initialKey = 'key-A') {
   let key = initialKey;
@@ -170,6 +170,7 @@ async function expectPhase(phase: string) {
 describe('AuthContext', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    sessionStorage.clear();
     localStorage.clear();
     server = fakeServer();
     wireServer();
@@ -224,7 +225,7 @@ describe('AuthContext', () => {
     await expectPhase('Authenticated');
     first.unmount();
 
-    // WebView reload: localStorage survives, new provider, same server key.
+    // WebView reload: sessionStorage survives (tab-scoped), new provider, same server key.
     renderApp();
     await expectPhase('Authenticated');
     expect(vi.mocked(backend.auth.me)).toHaveBeenCalledTimes(2);

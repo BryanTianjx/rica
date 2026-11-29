@@ -10,7 +10,7 @@ mod support;
 
 use ica_application::{PositionFilter, PositionRepository};
 use ica_domain::PositionStatus;
-use ica_infra::{connect, SqlitePositionRepository};
+use ica_infra::{connect, SqliteStore};
 
 fn filter(include_archived: bool, search: Option<&str>) -> PositionFilter {
     PositionFilter {
@@ -28,7 +28,7 @@ async fn list_hides_archived_rows_by_default() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let rows = repository.list(filter(false, None)).await.unwrap();
 
@@ -47,7 +47,7 @@ async fn list_include_archived_returns_every_row_newest_first() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let rows = repository.list(filter(true, None)).await.unwrap();
 
@@ -66,7 +66,7 @@ async fn search_matches_the_name_case_insensitively() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let rows = repository.list(filter(false, Some("RUST"))).await.unwrap();
 
@@ -84,7 +84,7 @@ async fn search_matches_the_location_case_insensitively() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let rows = repository
         .list(filter(false, Some("beijing")))
@@ -117,7 +117,7 @@ async fn search_that_matches_nothing_returns_no_rows() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let rows = repository
         .list(filter(true, Some("zzz-nothing")))
@@ -135,7 +135,7 @@ async fn search_survives_a_null_location_column() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     // p-3 has a NULL location; a name search on it must still work, and a
     // search that would only match locations must not error on the NULL row.
@@ -155,7 +155,7 @@ async fn candidate_count_comes_from_the_candidates_table() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let rows = repository.list(filter(true, None)).await.unwrap();
     let counts: Vec<(&str, i64)> = rows
@@ -174,7 +174,7 @@ async fn list_decodes_status_archived_and_timestamps() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let rows = repository.list(filter(true, None)).await.unwrap();
     let second = &rows[1];
@@ -199,7 +199,7 @@ async fn find_returns_none_for_an_unknown_id() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     assert_eq!(repository.find("does-not-exist").await.unwrap(), None);
 }
@@ -212,7 +212,7 @@ async fn find_returns_the_row_with_its_candidate_count() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let row = repository.find("p-1").await.unwrap().expect("p-1 exists");
 
@@ -233,7 +233,7 @@ async fn find_returns_an_archived_row_too() {
     let pool = connect(&format!("sqlite:///{}", path.display()))
         .await
         .unwrap();
-    let repository = SqlitePositionRepository::new(pool);
+    let repository = SqliteStore::new(pool);
 
     let row = repository.find("p-4").await.unwrap().expect("p-4 exists");
 

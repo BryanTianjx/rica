@@ -255,18 +255,20 @@ fn sec04_a_public_whitelist_matches_unauthenticated_routes() {
         );
     }
 
-    // The only two layers in the router are HTTP parity middlewares. If an
-    // authentication layer is added by SEC-04-B/C, this test intentionally
-    // fails until the matrix and this whitelist are updated with it.
+    // Three layers now: the two HTTP-parity middlewares plus the host-header
+    // guard (audit remediation — DNS-rebinding refusal, NOT an auth gate).
+    // If an authentication layer is added, this test intentionally fails
+    // until the matrix and this whitelist are updated with it.
     assert_eq!(
         SEC04_A_ROUTES
             .matches(".layer(middleware::from_fn(")
             .count(),
-        2,
+        3,
         "routes.rs has an unexpected middleware layer"
     );
     assert!(SEC04_A_ROUTES.contains("http_parity::reject_head"));
     assert!(SEC04_A_ROUTES.contains("http_parity::redirect_trailing_slash"));
+    assert!(SEC04_A_ROUTES.contains("host_guard::guard"));
     assert!(
         !SEC04_A_ROUTES.contains("auth_layer")
             && !SEC04_A_ROUTES.contains("require_auth")

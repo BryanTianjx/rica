@@ -4,9 +4,23 @@
 
 [package]
 name = "ica-desktop-host"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "ICA Personal desktop host (Tauri 2) — spawns the version unit's sidecar and serves its UI"
+
+# AUDIT remediation: an explicit lint floor — this detached workspace
+# previously inherited nothing and ran with zero policy. Kept warn-level on
+# unwrap/expect (same DEFERRED baseline as the main workspace); the gate
+# only syntax-checks this crate today, clippy here is opt-in.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+await_holding_lock = "deny"
+dbg_macro = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

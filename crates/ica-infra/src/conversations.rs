@@ -259,17 +259,16 @@ impl SqliteStore {
             tenant,
         )
         .await?;
-        insert_audit(
-            &mut tx,
-            AuditEntry::new(
-                "conversation.created",
-                "conversation",
-                &id,
-                "Opened conversation",
-            ),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new(
+            "conversation.created",
+            "conversation",
+            &id,
+            "Opened conversation",
+        );
+        if let Some(scope) = scope {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
         let found = match scope {
@@ -557,17 +556,16 @@ impl SqliteStore {
             .await
             .map_err(repo_error)?;
 
-        insert_audit(
-            &mut tx,
-            AuditEntry::new("message.created", "message", &id, "Recorded a message")
-                .with_metadata(json!({ "source": new.source.as_str() })),
-        )
-        .await
-        .map_err(repo_error)?;
+        let mut entry = AuditEntry::new("message.created", "message", &id, "Recorded a message")
+            .with_metadata(json!({ "source": new.source.as_str() }));
+        if let Some(scope) = scope {
+            entry = entry.with_actor(&scope.actor_id, &scope.tenant_id);
+        }
+        insert_audit(&mut tx, entry).await.map_err(repo_error)?;
         tx.commit().await.map_err(repo_error)?;
 
-        // `actor` is not part of a message row; the constant is referenced here
-        // so the local-actor rule stays visible next to the write it describes.
+        // The audit `actor` column carries `local_user` in Local mode and the
+        // acting user's id in MultiUser (via `with_actor` above).
         debug_assert_eq!(LOCAL_ACTOR, "local_user");
 
         Ok(Message {
