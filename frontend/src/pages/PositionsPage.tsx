@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../app/layout/PageHeader';
 import { useAsync } from '../hooks/useAsync';
 import { backend, describeApiError } from '../services/backend';
@@ -137,7 +138,13 @@ function salaryLabel(position: Position): string {
 }
 
 export function PositionsPage() {
-  const [search, setSearch] = useState('');
+  // R2.0 全局搜索跳转落点：`?search=` 作为初始/联动筛选值（Topbar → 本页）。
+  const [searchParams] = useSearchParams();
+  const urlSearch = searchParams.get('search') ?? '';
+  const [search, setSearch] = useState(urlSearch);
+  useEffect(() => {
+    setSearch(urlSearch);
+  }, [urlSearch]);
   const [includeArchived, setIncludeArchived] = useState(false);
   const positions = useAsync(
     () =>
