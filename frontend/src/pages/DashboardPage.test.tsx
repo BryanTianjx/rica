@@ -33,31 +33,31 @@ async function renderPage(data: Dashboard) {
     </MemoryRouter>,
   );
   // 等待标题出现即代表数据已加载
-  return screen.findByRole('heading', { name: '工作台' });
+  return screen.findByRole('heading', { name: '工作总览' });
 }
 
 // ── 测试 ────────────────────────────────────────────────────────────────
 
 describe('DashboardPage — 统计卡片', () => {
-  it('渲染候选人总数、进行中跟进、待记录结果、待审核草稿四个统计卡片', async () => {
+  it('渲染候选人总数、进行中跟进、待审核草稿、开放岗位四个可跳转统计卡', async () => {
     await renderPage(makeDashboard());
     // 四个统计标签都存在
     expect(screen.getByText('候选人总数')).toBeInTheDocument();
     expect(screen.getByText('进行中的跟进')).toBeInTheDocument();
-    expect(screen.getByText('待记录结果')).toBeInTheDocument();
     expect(screen.getByText('待审核草稿')).toBeInTheDocument();
-    // 对应的值（通过 stat 容器定位，避免数字冲突）
-    const labels = screen.getAllByText(/候选人总数|进行中的跟进|待记录结果|待审核草稿/);
-    expect(labels).toHaveLength(4);
+    expect(screen.getByText('开放岗位（共 3）')).toBeInTheDocument();
     // 候选人总数 = 5
     const totalStat = screen.getByText('候选人总数').closest('.stat');
     expect(totalStat).toHaveTextContent('5');
     // 进行中跟进 = 4
     const followStat = screen.getByText('进行中的跟进').closest('.stat');
     expect(followStat).toHaveTextContent('4');
-    // 待记录结果 = 1
-    const resultStat = screen.getByText('待记录结果').closest('.stat');
-    expect(resultStat).toHaveTextContent('1');
+    // KPI 卡整卡跳转对应工作空间（R2.0）
+    expect(totalStat?.getAttribute('href')).toBe('/candidates');
+    expect(screen.getByText('待审核草稿').closest('.stat')?.getAttribute('href')).toBe('/drafts');
+    expect(
+      screen.getByText('开放岗位（共 3）').closest('.stat')?.getAttribute('href'),
+    ).toBe('/positions');
   });
 
   it('进行中跟进卡片显示提示语', async () => {
@@ -68,17 +68,33 @@ describe('DashboardPage — 统计卡片', () => {
   });
 });
 
-describe('DashboardPage — 候选人状态列表', () => {
-  it('展示数量大于零的候选人状态', async () => {
+describe('DashboardPage — 招聘管线', () => {
+  it('按真实 9 态顺序渲染管线行，零值状态置灰显示', async () => {
     await renderPage(
       makeDashboard({
-        candidate_status_counts: { New: 2, Active: 3, Rejected: 0 },
+        candidate_status_counts: { New: 2, Active: 3 },
       }),
     );
+    expect(screen.getByRole('img', { name: '候选人状态分布' })).toBeInTheDocument();
     expect(screen.getByText('New')).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
-    // Rejected 数量为 0，不应显示
-    expect(screen.queryByText('Rejected')).not.toBeInTheDocument();
+    // Rejected 数量为 0：仍渲染（R2.0 固定 9 态），但行被置灰
+    const rejectedRow = screen.getByText('Rejected').closest('tr');
+    expect(rejectedRow).not.toBeNull();
+    expect(rejectedRow?.classList.contains('pipeline-zero')).toBe(true);
+    // 管线合计 = 后端计数总和
+    expect(screen.getByText('共 5 人')).toBeInTheDocument();
+  });
+
+  it('渲染分段条并以 tone 语义上色', async () => {
+    await renderPage(
+      makeDashboard({
+        candidate_status_counts: { New: 2, Active: 3 },
+      }),
+    );
+    const bar = screen.getByRole('img', { name: '候选人状态分布' });
+    expect(bar.querySelector('.pipeline-segment.ok')).not.toBeNull();
+    expect(bar.querySelector('.pipeline-segment.default')).not.toBeNull();
   });
 
   it('没有候选人时显示空状态提示', async () => {
@@ -86,13 +102,7 @@ describe('DashboardPage — 候选人状态列表', () => {
       makeDashboard({ candidate_status_counts: {} }),
     );
     expect(screen.getByText('还没有候选人')).toBeInTheDocument();
-  });
-
-  it('显示在职岗位与岗位总数', async () => {
-    await renderPage(
-      makeDashboard({ open_position_count: 2, position_total: 5 }),
-    );
-    expect(screen.getByText(/在职岗位/)).toHaveTextContent('在职岗位 2/5');
+    expect(screen.queryByRole('img', { name: '候选人状态分布' })).not.toBeInTheDocument();
   });
 });
 

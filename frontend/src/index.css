@@ -1,9 +1,13 @@
-/* ICA Personal — design system (dark, token-driven).
+/* ICA Personal / RICA Workspace R2.0 — design system (light-first, token-driven).
  *
  * Every class that pages and tests rely on keeps its name and semantics; this
  * file upgrades the visual system on top of them: surface layers, a real type
  * scale, spaced rhythm, soft-filled badges, tactile controls. Utilities at the
  * bottom replace the old inline `style={{ marginTop: N }}` patches.
+ *
+ * R2.0 (IMPL-ICA-UIR2-PHASE1-R1.0): the light palette (proposal §5.1) is now
+ * the `:root` base; dark theme values are preserved unchanged under
+ * `[data-theme='dark']`. Class names and selector semantics are untouched.
  *
  * UI 2.0 tokens are additive (`--ds-*` only); existing selectors keep their
  * current values until each page is migrated in a later batch.
@@ -11,7 +15,66 @@
 @import "./shared/design-system/tokens/index.css";
 
 :root {
-  /* surfaces: base < subtle < raised < hover */
+  /* surfaces: base < subtle < raised < hover（R2.0 浅色基底，提案 §5.1） */
+  --bg: #f8fafc;
+  --bg-subtle: #f1f5f9;
+  --bg-raised: #ffffff;
+  --bg-hover: #e2e8f0;
+  --border: #d3dce6;
+  --border-soft: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-faint: #94a3b8;
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-dim: #dbe8fb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --success: #177d58;
+  --success-soft: rgba(23, 125, 88, 0.1);
+  --warning: #9a6a10;
+  --warning-soft: rgba(154, 106, 16, 0.1);
+  --danger: #bb4a36;
+  --danger-soft: rgba(187, 74, 54, 0.1);
+  /* 徽章/状态行的描边与文字色（浅填充配色的另一半） */
+  --ok-border: rgba(23, 125, 88, 0.35);
+  --ok-text: #157a55;
+  --warn-border: rgba(154, 106, 16, 0.35);
+  --warn-text: #8a6412;
+  --bad-border: rgba(187, 74, 54, 0.35);
+  --bad-text: #b34936;
+  /* 控件级语义色：输入底、强调按钮、危险按钮、状态框 */
+  --bg-input: #fbfcfe;
+  --border-strong: #b9bfca;
+  --accent-border: #9dbfef;
+  --accent-hover: #1d4ed8;
+  --accent-primary-bg: #2563eb;
+  --on-accent: #ffffff;
+  --danger-border: #ddb0a7;
+  --danger-border-hover: #c98d80;
+  --error-bg: #fbeae7;
+  --error-border: #e7b3aa;
+  --notice-bg: #e7f4ef;
+  --notice-border: #b3dcca;
+  --warning-bg: #faf3e2;
+  --warning-border: #e0cb96;
+  --scrollbar-thumb: #c3c9d4;
+  --scrollbar-thumb-hover: #adb5c2;
+  --login-glow: rgba(37, 99, 235, 0.1);
+  --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.12);
+  --radius-s: 6px;
+  --radius: 10px;
+  --radius-l: 12px;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  color-scheme: light;
+  font-family: Inter, "Noto Sans SC", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 深色主题：只覆写令牌（沿用 R1 深色值），所有组件规则直接继承（html[data-theme='dark']）。 */
+:root[data-theme='dark'] {
   --bg: #0c0e12;
   --bg-subtle: #0f1116;
   --bg-raised: #14161d;
@@ -31,14 +94,12 @@
   --warning-soft: rgba(224, 179, 65, 0.12);
   --danger: #e5715f;
   --danger-soft: rgba(229, 113, 95, 0.12);
-  /* 徽章/状态行的描边与文字色（浅填充配色的另一半） */
   --ok-border: rgba(78, 201, 160, 0.35);
   --ok-text: #63d2a8;
   --warn-border: rgba(224, 179, 65, 0.35);
   --warn-text: #e6c063;
   --bad-border: rgba(229, 113, 95, 0.35);
   --bad-text: #ec8574;
-  /* 控件级语义色：输入底、强调按钮、危险按钮、状态框 */
   --bg-input: #0a0c10;
   --border-strong: #3a4150;
   --accent-border: #3f65a8;
@@ -57,65 +118,8 @@
   --scrollbar-thumb-hover: #333b49;
   --login-glow: rgba(37, 64, 107, 0.25);
   --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.4);
-  --radius-s: 6px;
-  --radius: 10px;
-  --radius-l: 12px;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.02);
   color-scheme: dark;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* 浅色主题：只覆写令牌，所有组件规则直接继承（html[data-theme='light']）。 */
-:root[data-theme='light'] {
-  --bg: #f4f5f8;
-  --bg-subtle: #eef0f4;
-  --bg-raised: #ffffff;
-  --bg-hover: #e8eaf0;
-  --border: #d5d9e1;
-  --border-soft: #e2e5eb;
-  --text: #1a1e26;
-  --text-muted: #565e6d;
-  --text-faint: #8a91a2;
-  --accent: #2563c9;
-  --accent-strong: #1d4fa8;
-  --accent-dim: #dbe8fb;
-  --accent-soft: rgba(37, 99, 201, 0.1);
-  --success: #177d58;
-  --success-soft: rgba(23, 125, 88, 0.1);
-  --warning: #9a6a10;
-  --warning-soft: rgba(154, 106, 16, 0.1);
-  --danger: #bb4a36;
-  --danger-soft: rgba(187, 74, 54, 0.1);
-  --ok-border: rgba(23, 125, 88, 0.35);
-  --ok-text: #157a55;
-  --warn-border: rgba(154, 106, 16, 0.35);
-  --warn-text: #8a6412;
-  --bad-border: rgba(187, 74, 54, 0.35);
-  --bad-text: #b34936;
-  --bg-input: #fbfcfe;
-  --border-strong: #b9bfca;
-  --accent-border: #9dbfef;
-  --accent-hover: #1d4fa8;
-  --accent-primary-bg: #2563c9;
-  --on-accent: #ffffff;
-  --danger-border: #ddb0a7;
-  --danger-border-hover: #c98d80;
-  --error-bg: #fbeae7;
-  --error-border: #e7b3aa;
-  --notice-bg: #e7f4ef;
-  --notice-border: #b3dcca;
-  --warning-bg: #faf3e2;
-  --warning-border: #e0cb96;
-  --scrollbar-thumb: #c3c9d4;
-  --scrollbar-thumb-hover: #adb5c2;
-  --login-glow: rgba(37, 99, 201, 0.1);
-  --shadow-pop: 0 12px 40px rgba(16, 24, 40, 0.12);
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  color-scheme: light;
 }
 
 * {
@@ -330,13 +334,31 @@ h3 {
 
 /* ── Layout ─────────────────────────────────────────────────────────────── */
 
+/* R2.0 shell frame (IMPL-ICA-UIR2-PHASE1-R1.0):
+ * Sidebar | (Topbar + workspace) | ContextPanel, StatusBar spans the bottom.
+ * Column widths come from --ds-* tokens; the data-* attributes switch them. */
 .app {
+  --shell-sidebar-w: var(--ds-sidebar-width);
+  --shell-context-w: var(--ds-context-panel-width);
   display: grid;
-  grid-template-columns: 208px 1fr;
+  grid-template-columns: var(--shell-sidebar-w) minmax(0, 1fr) var(--shell-context-w);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'sidebar main context'
+    'status status status';
   height: 100%;
 }
 
+.app[data-sidebar='collapsed'] {
+  --shell-sidebar-w: var(--ds-sidebar-collapsed);
+}
+
+.app[data-context='closed'] {
+  --shell-context-w: 0px;
+}
+
 .sidebar {
+  grid-area: sidebar;
   border-right: 1px solid var(--border-soft);
   background: var(--bg-subtle);
   padding: 16px 12px;
@@ -344,6 +366,29 @@ h3 {
   flex-direction: column;
   gap: 2px;
   overflow-y: auto;
+  overflow-x: hidden;
+  transition: width 150ms ease;
+}
+
+/* 折叠态：72px 图标栏——文字全部隐藏，链接居中为图标。 */
+.sidebar[data-collapsed='true'] {
+  padding: 16px 6px;
+}
+.sidebar[data-collapsed='true'] .brand-text,
+.sidebar[data-collapsed='true'] .nav-group-label,
+.sidebar[data-collapsed='true'] .nav-text {
+  display: none;
+}
+.sidebar[data-collapsed='true'] .brand {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+.sidebar[data-collapsed='true'] .nav-link,
+.sidebar[data-collapsed='true'] .sidebar-collapse {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .brand {
@@ -387,12 +432,19 @@ h3 {
 }
 
 .nav-link {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 7px 10px;
   border-radius: var(--radius-s);
   color: var(--text-muted);
   text-decoration: none;
   transition: background 130ms ease, color 130ms ease;
+}
+
+.nav-link .nav-icon {
+  display: inline-flex;
+  flex: none;
 }
 
 .nav-link:hover {
@@ -408,46 +460,57 @@ h3 {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* 主题切换：与设置入口同族的侧栏底部行按钮。 */
-.theme-toggle {
+.nav-link.active .nav-icon {
+  color: var(--accent);
+}
+
+/* 侧栏底部：折叠开关 + 用户区。 */
+.sidebar-collapse {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   padding: 6px 10px;
+  margin-top: auto;
   background: none;
   border: none;
   border-radius: var(--radius-s);
   color: var(--text-muted);
   font-size: 13px;
+  cursor: pointer;
   transition: background 130ms ease, color 130ms ease;
 }
 
-.theme-toggle:hover {
+.sidebar-collapse:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-/* 系统设置不占一级导航：齿轮入口固定在侧栏底部、紧贴用户区。 */
-.nav-link.nav-settings {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
+.sidebar-user {
+  padding: 10px 10px 4px;
   border-top: 1px solid var(--border-soft);
-  padding-top: 12px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.nav-link.nav-settings svg {
-  flex: none;
-  color: var(--text-faint);
-  transition: color 130ms ease;
+.sidebar[data-collapsed='true'] .sidebar-user {
+  align-items: center;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 
-.nav-link.nav-settings:hover svg,
-.nav-link.nav-settings.active svg {
-  color: currentColor;
+.sidebar[data-collapsed='true'] .sidebar-user span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
 }
+
+/* R2.0：主题切换移入 Topbar（.topbar-btn），系统设置归入 Administration
+ * 工作空间导航；旧的侧栏底部齿轮/主题规则随 R1 Shell 退役。 */
 
 .main {
   overflow-y: auto;
@@ -808,7 +871,7 @@ ul.plain li {
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
 }
 
@@ -891,12 +954,7 @@ ul.plain li {
   padding: 9px 13px;
 }
 
-.sidebar-user {
-  padding: 10px 16px 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
+/* （R2.0 起侧栏用户区样式并入 Layout 区的 .sidebar-user，此处旧定义移除） */
 
 .link-btn {
   background: none;
@@ -1134,9 +1192,11 @@ ul.plain li {
 }
 
 .shell-main {
+  grid-area: main;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
 .page-header {
@@ -1288,10 +1348,444 @@ ul.plain li {
 }
 .command-panel li button:hover { background: var(--bg-subtle); }
 
+@media (max-width: 1100px) {
+  .app { --shell-context-w: 0px; }
+  .shell-context { display: none; }
+}
+
 @media (max-width: 720px) {
-  .app { grid-template-columns: 1fr; }
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'sidebar'
+      'main'
+      'status';
+  }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--border-soft); }
   .nav-groups { flex-direction: row; flex-wrap: wrap; gap: 8px; }
   .nav-group-label { display: none; }
+  .sidebar-collapse { display: none; }
+  .shell-context { display: none; }
+  .topbar-shortcut { display: none; }
   .main { padding: 16px; }
+}
+
+/* ── R2.0 App Shell: Topbar / ContextPanel / StatusBar ───────────────────── */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--ds-topbar-height);
+  padding: 0 var(--ds-page-padding) 0 20px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-raised);
+}
+
+.topbar-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  max-width: 560px;
+  gap: 8px;
+}
+
+.topbar-search-icon {
+  position: absolute;
+  left: 10px;
+  display: inline-flex;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.topbar-search input {
+  width: 100%;
+  height: 34px;
+  padding: 0 88px 0 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.topbar-search input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.topbar-shortcut {
+  position: absolute;
+  right: 10px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-faint);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.topbar-search-results {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.topbar-search-note {
+  padding: 6px 8px;
+}
+
+.topbar-search-hit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.topbar-search-hit:hover {
+  background: var(--bg-hover);
+}
+
+.topbar-hit-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.topbar-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.topbar-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 右侧上下文面板：per-route 真实数据 + AI 兜底卡。 */
+.shell-context {
+  grid-area: context;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border-soft);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.shell-context[data-open='false'] {
+  display: none;
+}
+
+.context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--ds-topbar-height);
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.context-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.context-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.context-card {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  padding: 12px 14px;
+}
+
+.context-card h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.context-notes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.context-notes li {
+  margin: 4px 0;
+}
+
+/* 底部状态栏：只呈现真实运行信号。 */
+.status-bar {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 var(--ds-page-padding);
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-raised);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-sep {
+  color: var(--text-faint);
+}
+
+/* ── R2.0 Phase 2: Overview pipeline + linkable KPI tiles ────────────────── */
+
+.stat-link {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 130ms ease, box-shadow 130ms ease;
+}
+
+.stat-link:hover {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-card), 0 0 0 1px var(--accent-soft);
+}
+
+.stat-link .value {
+  color: var(--accent-strong);
+}
+
+/* 管线分段条：真实 candidate_status_counts 分布，tone 语义色。 */
+.pipeline-bar {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  margin: 4px 0 12px;
+}
+
+.pipeline-segment {
+  height: 100%;
+  min-width: 2px;
+}
+
+.pipeline-segment.ok {
+  background: var(--success);
+}
+
+.pipeline-segment.warn {
+  background: var(--warning);
+}
+
+.pipeline-segment.bad {
+  background: var(--danger);
+}
+
+.pipeline-segment.default {
+  background: var(--accent);
+}
+
+.pipeline-table td {
+  padding: 4px 0;
+}
+
+.pipeline-zero {
+  opacity: 0.45;
+}
+
+/* ── R2.0 Phase 2: Talent 双栏（列表 + 档案预览）────────────────────────── */
+
+.talent-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+}
+
+.talent-list {
+  min-width: 0;
+}
+
+/* 双栏收窄后姓名列易被压成竖排：禁止姓名与状态列换行。 */
+.talent-list td:first-child {
+  white-space: nowrap;
+}
+
+.talent-list td:nth-child(3) {
+  white-space: nowrap;
+}
+
+.talent-aside {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+
+.talent-aside .card h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+tr.row-selected {
+  background: var(--accent-soft);
+}
+
+tr.row-selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+@media (max-width: 1100px) {
+  .talent-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .talent-aside {
+    position: static;
+  }
+}
+
+/* ── R2.0 Phase 2: Recruitment 管线看板 ─────────────────────────────────── */
+
+.board-scroll {
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.board {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: max-content;
+}
+
+.board-column {
+  width: 220px;
+  flex: none;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.board-column-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  border-top: 2px solid transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--bg-raised);
+  font-size: 13px;
+}
+
+.board-column-head.ok {
+  border-top-color: var(--success);
+}
+
+.board-column-head.warn {
+  border-top-color: var(--warning);
+}
+
+.board-column-head.bad {
+  border-top-color: var(--danger);
+}
+
+.board-column-head.default {
+  border-top-color: var(--accent);
+}
+
+.board-empty {
+  padding: 14px 10px;
+  color: var(--text-faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-s);
+  background: var(--bg-raised);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 130ms ease, background 130ms ease;
+}
+
+.board-card:hover {
+  border-color: var(--accent-border);
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+
+.board-card-name {
+  font-weight: 500;
 }

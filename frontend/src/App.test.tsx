@@ -11,7 +11,7 @@ vi.mock('./auth/AuthContext', async (importOriginal) => ({
 }));
 
 describe('App — 启动路由', () => {
-  it('路径 / 渲染工作台', async () => {
+  it('路径 / 渲染工作总览', async () => {
     vi.spyOn(backend.dashboard, 'get').mockResolvedValue({
       candidate_total: 0,
       candidate_status_counts: {},
@@ -28,17 +28,17 @@ describe('App — 启动路由', () => {
         <App />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '工作总览' })).toBeInTheDocument();
   });
 
-  it('/index.html 重定向到工作台（桌面宿主旧版启动路径兜底）', async () => {
+  it('/index.html 重定向到工作总览（桌面宿主旧版启动路径兜底）', async () => {
     render(
       <MemoryRouter initialEntries={['/index.html']}>
         <App />
       </MemoryRouter>,
     );
-    // 重定向后落在 / → Dashboard；不再出现无路由匹配的空白主区域
-    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument();
+    // 重定向后落在 / → Overview；不再出现无路由匹配的空白主区域
+    expect(await screen.findByRole('heading', { name: '工作总览' })).toBeInTheDocument();
     expect(backend.dashboard.get).toHaveBeenCalled();
   });
   it('unknown path renders the 404 fallback', async () => {

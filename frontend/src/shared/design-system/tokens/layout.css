@@ -1,0 +1,10 @@
+/* R2.0 layout dimensions (IMPL-ICA-UIR2-PHASE1-R1.0, 提案 §5.2).
+ * Consumed by the R2.0 app shell (src/app/shell/); legacy layout rules
+ * (.app/.sidebar/.shell-main) migrate onto these variables with the shell. */
+:root {
+  --ds-topbar-height: 60px;
+  --ds-sidebar-width: 248px;
+  --ds-sidebar-collapsed: 72px;
+  --ds-context-panel-width: 320px;
+  --ds-page-padding: 24px;
+}
