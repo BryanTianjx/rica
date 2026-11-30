@@ -1,15 +1,18 @@
 /**
- * Phase 4 — AI 工作空间（基于真实后端契约，不做通用聊天空壳）。
+ * R2.0 Phase 4 — AI 工作空间（基于真实后端契约，不做通用聊天空壳）。
  *
- * 真实能力只有：候选人上下文生成草稿（/drafts/generate）、草稿审核、
- * 模型注册与场景路由、AI 出网披露。本页把这些能力聚合成一个入口，
- * 并明确「AI 只起草，人工审核，Approved 不代表已发送」的边界。
+ * 真实能力只有：候选人上下文生成草稿（/drafts/generate，含 task_id 关联）、
+ * 草稿审核、模型注册与场景路由、AI 出网披露、成本与预算（/ai/usage、
+ * /ai/budget）。本页把这些能力聚合成一个入口，并明确「AI 只起草，人工审核，
+ * Approved 不代表已发送」的边界。
  */
 import { Link } from 'react-router-dom';
 import { PageHeader } from '../app/layout/PageHeader';
 import { useAsync } from '../hooks/useAsync';
 import { backend } from '../services/backend';
 import { Badge, EmptyState, ErrorBox, Loading } from '../components/ui';
+import { AiCostPanel } from '../components/ai/AiCostPanel';
+import { AiTaskHistory } from '../components/ai/AiTaskHistory';
 import { DRAFT_STATUS } from '../shared/statusVocabulary';
 import type { DraftStatus } from '../types';
 
@@ -112,6 +115,17 @@ export function AiWorkspacePage() {
           ))}
         </ol>
         <p className="muted small">Approved 只表示人工批准，不代表消息已经发送。</p>
+      </section>
+
+      {/* R2.0 Phase 4：消费既有 /ai/usage、/ai/budget 端点（此前无 UI） */}
+      <section className="card">
+        <div className="card-head"><h2>成本与预算</h2></div>
+        <AiCostPanel />
+      </section>
+
+      <section className="card">
+        <div className="card-head"><h2>AI 任务历史</h2></div>
+        <AiTaskHistory />
       </section>
 
       {routing.data && (

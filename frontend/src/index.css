@@ -1155,6 +1155,7 @@ ul.plain li {
 .mt-18 { margin-top: 18px; }
 .mt-20 { margin-top: 20px; }
 .mb-0 { margin-bottom: 0; }
+.mb-4 { margin-bottom: 4px; }
 .mb-8 { margin-bottom: 8px; }
 .mb-10 { margin-bottom: 10px; }
 .mb-12 { margin-bottom: 12px; }
@@ -1788,4 +1789,211 @@ tr.row-selected td:first-child {
 
 .board-card-name {
   font-weight: 500;
+}
+
+.generator-row td {
+  background: var(--bg-subtle);
+}
+
+/* ── R2.0 Phase 3: Engagement 工作区壳 + 三栏工作流 ──────────────────────── */
+
+.engagement {
+  min-width: 0;
+}
+
+/* ── R2.0 Phase 4: AI 成本与预算 ─────────────────────────────────────────── */
+
+.usage-meter-block {
+  max-width: 420px;
+}
+
+.usage-meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-hover);
+}
+
+.usage-meter-fill {
+  height: 100%;
+}
+
+.usage-meter-fill.ok {
+  background: var(--success);
+}
+
+.usage-meter-fill.warning {
+  background: var(--warning);
+}
+
+.usage-meter-fill.exceeded {
+  background: var(--danger);
+}
+
+/* ── R2.0 Phase 5: Administration 工作区壳 + 治理总览 ────────────────────── */
+
+.administration {
+  min-width: 0;
+}
+
+.administration-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.administration-head h1 {
+  margin: 0;
+}
+
+.administration-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.administration-tab {
+  padding: 5px 12px;
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 13px;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.administration-tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+
+.administration-tab.active {
+  background: var(--bg-raised);
+  color: var(--accent-strong);
+  font-weight: 500;
+  box-shadow: var(--shadow-card);
+}
+
+.administration-slogan {
+  margin: 0 0 0 auto;
+}
+
+.governance-summary {
+  margin-bottom: 16px;
+}
+
+.engagement-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.engagement-head h1 {
+  margin: 0;
+}
+
+.engagement-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.engagement-tab {
+  padding: 5px 12px;
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 13px;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.engagement-tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+
+.engagement-tab.active {
+  background: var(--bg-raised);
+  color: var(--accent-strong);
+  font-weight: 500;
+  box-shadow: var(--shadow-card);
+}
+
+.engagement-slogan {
+  margin: 0 0 0 auto;
+}
+
+/* 三栏工作流：会话列表 ｜ 时间线 ｜ 候选人工作流。 */
+.engagement-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+/* 窄列下的会话行：紧凑单列堆叠 + 元信息行内化，避免字符竖排。 */
+.engagement-layout .row-link {
+  gap: 2px;
+}
+
+.engagement-layout .row-link-meta {
+  display: inline;
+  margin-right: 8px;
+}
+
+.workflow-aside {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+
+.workflow-aside .card h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.workflow-generator {
+  border-top: 1px dashed var(--border-soft);
+  padding-top: 8px;
+}
+
+.workflow-draft-result {
+  border-top: 1px dashed var(--border-soft);
+  padding-top: 8px;
+}
+
+.workflow-draft-text {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-s);
+  background: var(--bg-subtle);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 1280px) {
+  .engagement-layout {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .workflow-aside {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .engagement-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

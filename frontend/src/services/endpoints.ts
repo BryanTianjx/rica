@@ -37,6 +37,9 @@ import type {
   FollowUpDecision,
   FollowUpPolicy,
   FollowUpTask,
+  AiBudget,
+  AiBudgetPatch,
+  AiUsage,
   ImportSession,
   Message,
   MessageType,
@@ -209,6 +212,14 @@ export const aiApi = {
   getRouting: () => api.get<{ routing: Record<string, string> }>('/ai/routing'),
   updateRouting: (routing: Record<string, string>) =>
     api.patch<{ routing: Record<string, string> }>('/ai/routing', { routing }),
+
+  // ── 成本控制（R2.0 Phase 4：消费既有后端端点 /ai/usage、/ai/budget） ──
+  /** 今日用量 + 近 N 天历史 + 按模型累计（后端 routes.rs GET /ai/usage）。 */
+  getUsage: () => api.get<AiUsage>('/ai/usage'),
+  /** 当前预算配置与今日花费状态。 */
+  getBudget: () => api.get<AiBudget>('/ai/budget'),
+  /** 更新每日预算（cents，0=不限）与告警阈值；admin-only，member 403 如实呈现。 */
+  updateBudget: (body: AiBudgetPatch) => api.patch<AiBudget>('/ai/budget', body),
 
   // ── 模型配置写端点（admin；本地单人模式无感） ────────────────────────
   // model_id 常含 `/` 与 `:`（如 nvidia/nemotron-3.5-super-vl:free），后端用
