@@ -3,6 +3,7 @@ import { PageHeader } from '../app/layout/PageHeader';
 import { Link } from 'react-router-dom';
 import { useAsync } from '../hooks/useAsync';
 import { backend } from '../services/backend';
+import { CandidateWorkflowPanel } from '../components/engagement/CandidateWorkflowPanel';
 import { EmptyState, ErrorBox, Loading, LocalTime } from '../components/ui';
 import { PartialNotice } from '../shared/components/PartialNotice';
 import type { Conversation } from '../types';
@@ -124,7 +125,8 @@ export function ConversationsPage() {
         </div>
       )}
 
-      <div className="grid cols-2">
+      {/* R2.0 Phase 3 三栏：会话列表 ｜ 时间线+手动记录 ｜ 候选人工作流 */}
+      <div className="engagement-layout">
         <div className="card">
           <div className="card-head">
             <h2>会话列表</h2>
@@ -299,6 +301,10 @@ export function ConversationsPage() {
             <EmptyState message="选择一个会话查看时间线" />
           )}
         </div>
+
+        <CandidateWorkflowPanel
+          candidateId={selectedConversation?.candidate_id ?? null}
+        />
       </div>
     </>
   );

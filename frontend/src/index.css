@@ -1789,3 +1789,111 @@ tr.row-selected td:first-child {
 .board-card-name {
   font-weight: 500;
 }
+
+/* ── R2.0 Phase 3: Engagement 工作区壳 + 三栏工作流 ──────────────────────── */
+
+.engagement {
+  min-width: 0;
+}
+
+.engagement-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.engagement-head h1 {
+  margin: 0;
+}
+
+.engagement-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.engagement-tab {
+  padding: 5px 12px;
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 13px;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.engagement-tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+
+.engagement-tab.active {
+  background: var(--bg-raised);
+  color: var(--accent-strong);
+  font-weight: 500;
+  box-shadow: var(--shadow-card);
+}
+
+.engagement-slogan {
+  margin: 0 0 0 auto;
+}
+
+/* 三栏工作流：会话列表 ｜ 时间线 ｜ 候选人工作流。 */
+.engagement-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+.workflow-aside {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+
+.workflow-aside .card h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.workflow-generator {
+  border-top: 1px dashed var(--border-soft);
+  padding-top: 8px;
+}
+
+.workflow-draft-result {
+  border-top: 1px dashed var(--border-soft);
+  padding-top: 8px;
+}
+
+.workflow-draft-text {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-s);
+  background: var(--bg-subtle);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 1280px) {
+  .engagement-layout {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .workflow-aside {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .engagement-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

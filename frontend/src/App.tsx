@@ -7,6 +7,7 @@ import { PageHeader } from './app/layout/PageHeader';
 import { AppErrorBoundary } from './app/layout/AppErrorBoundary';
 import { ToastProvider, ToastViewport } from './shared/components/ToastViewport';
 import { CommandPalette } from './app/layout/CommandPalette';
+import { EngagementLayout } from './app/layout/EngagementLayout';
 import { AppShell } from './app/shell/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -73,10 +74,14 @@ function Shell() {
               <Route path="/candidates" element={<CandidatesPage />} />
               <Route path="/candidates/:id" element={<CandidateDetailPage />} />
               <Route path="/positions" element={<PositionsPage />} />
-              <Route path="/conversations" element={<ConversationsPage />} />
-              <Route path="/follow-ups" element={<FollowUpsPage />} />
+              {/* R2.0 Phase 3: three engagement routes share one workspace
+                  frame; paths and pages are unchanged. */}
+              <Route element={<EngagementLayout />}>
+                <Route path="/conversations" element={<ConversationsPage />} />
+                <Route path="/follow-ups" element={<FollowUpsPage />} />
+                <Route path="/drafts" element={<DraftsPage />} />
+              </Route>
               <Route path="/ai-workspace" element={<AiWorkspacePage />} />
-              <Route path="/drafts" element={<DraftsPage />} />
               <Route path="/browser" element={<BrowserPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               {/* WP08: fallback in addition to the original 10 declarations. */}

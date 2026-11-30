@@ -389,3 +389,44 @@ describe('ConversationsPage — 手动新增消息的时间与渠道', () => {
     );
   });
 });
+
+// ── R2.0 Phase 3：第三栏候选人工作流 ────────────────────────────────────
+
+describe('ConversationsPage — 候选人工作流栏', () => {
+  it('选中会话后工作流栏按候选人加载（followUps/drafts 以 candidate_id 查询）', async () => {
+    const candidates = [makeCandidate()];
+    vi.spyOn(backend.candidates, 'list').mockResolvedValue(pageOf(candidates));
+    vi.spyOn(backend.conversations, 'list').mockResolvedValue(
+      pageOf([makeConversation()]),
+    );
+    vi.spyOn(backend.positions, 'list').mockResolvedValue(pageOf([makePosition()]));
+    vi.spyOn(backend.candidates, 'get').mockResolvedValue(candidates[0]);
+    vi.spyOn(backend.followUps, 'list').mockResolvedValue(pageOf([]));
+    vi.spyOn(backend.drafts, 'list').mockResolvedValue(pageOf([]));
+    vi.spyOn(backend.settings, 'getAiEgress').mockResolvedValue({
+      enabled: true,
+      consent_granted: true,
+      provider: 'openai_compatible',
+      model: 'glm-4-flash',
+      base_url: '',
+      masked_fields: [],
+      include_candidate_name: false,
+      notice: '',
+    });
+    render(
+      <MemoryRouter>
+        <ConversationsPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /张三/ }));
+    await waitFor(() =>
+      expect(backend.followUps.list).toHaveBeenCalledWith({ candidate_id: 'cand-1' }),
+    );
+    expect(backend.drafts.list).toHaveBeenCalledWith({ candidate_id: 'cand-1' });
+    expect(await screen.findByText('候选人工作流')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '完整档案 →' })).toHaveAttribute(
+      'href',
+      '/candidates/cand-1',
+    );
+  });
+});
