@@ -8,6 +8,7 @@ import { AppErrorBoundary } from './app/layout/AppErrorBoundary';
 import { ToastProvider, ToastViewport } from './shared/components/ToastViewport';
 import { CommandPalette } from './app/layout/CommandPalette';
 import { EngagementLayout } from './app/layout/EngagementLayout';
+import { AdministrationLayout } from './app/layout/AdministrationLayout';
 import { AppShell } from './app/shell/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -82,8 +83,12 @@ function Shell() {
                 <Route path="/drafts" element={<DraftsPage />} />
               </Route>
               <Route path="/ai-workspace" element={<AiWorkspacePage />} />
-              <Route path="/browser" element={<BrowserPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
+              {/* R2.0 Phase 5: governance frame wraps the two existing
+                  administration routes; paths and pages are unchanged. */}
+              <Route element={<AdministrationLayout />}>
+                <Route path="/browser" element={<BrowserPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+              </Route>
               {/* WP08: fallback in addition to the original 10 declarations. */}
               <Route path="*" element={<NotFoundPage />} />
             </Routes>

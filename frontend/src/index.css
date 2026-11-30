@@ -1830,6 +1830,62 @@ tr.row-selected td:first-child {
   background: var(--danger);
 }
 
+/* ── R2.0 Phase 5: Administration 工作区壳 + 治理总览 ────────────────────── */
+
+.administration {
+  min-width: 0;
+}
+
+.administration-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.administration-head h1 {
+  margin: 0;
+}
+
+.administration-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.administration-tab {
+  padding: 5px 12px;
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 13px;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.administration-tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+
+.administration-tab.active {
+  background: var(--bg-raised);
+  color: var(--accent-strong);
+  font-weight: 500;
+  box-shadow: var(--shadow-card);
+}
+
+.administration-slogan {
+  margin: 0 0 0 auto;
+}
+
+.governance-summary {
+  margin-bottom: 16px;
+}
+
 .engagement-head {
   display: flex;
   align-items: center;
