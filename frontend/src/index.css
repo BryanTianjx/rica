@@ -1845,9 +1845,19 @@ tr.row-selected td:first-child {
 /* 三栏工作流：会话列表 ｜ 时间线 ｜ 候选人工作流。 */
 .engagement-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 320px;
+  grid-template-columns: 300px minmax(0, 1fr) 320px;
   gap: 16px;
   align-items: start;
+}
+
+/* 窄列下的会话行：紧凑单列堆叠 + 元信息行内化，避免字符竖排。 */
+.engagement-layout .row-link {
+  gap: 2px;
+}
+
+.engagement-layout .row-link-meta {
+  display: inline;
+  margin-right: 8px;
 }
 
 .workflow-aside {
