@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { PageHeader } from '../app/layout/PageHeader';
 import { Link } from 'react-router-dom';
 import { useAsync } from '../hooks/useAsync';
@@ -13,6 +13,7 @@ import {
   RESULT_OPTIONS,
 } from '../shared/statusVocabulary';
 import { backend } from '../services/backend';
+import { DraftGenerator } from '../components/ai/DraftGenerator';
 import { EmptyState, ErrorBox, Loading, LocalTime, StatusBadge } from '../components/ui';
 import type { FollowUpTaskStatus, ResultType } from '../types';
 
@@ -62,6 +63,8 @@ export function FollowUpsPage() {
     null,
   );
   const [resultNote, setResultNote] = useState('');
+  // R2.0 Phase 4：任务级 AI 草稿生成——展开行携带 task_id 关联该任务。
+  const [generatingTaskId, setGeneratingTaskId] = useState<string | null>(null);
 
   async function act(taskId: string, action: () => Promise<unknown>, message: string) {
     setBusyId(taskId);
@@ -202,7 +205,8 @@ export function FollowUpsPage() {
                 const advanceTarget = ADVANCE_TARGETS[task.status];
                 const rejectTarget = REJECT_TARGETS[task.status];
                 return (
-                  <tr key={task.id}>
+                  <Fragment key={task.id}>
+                  <tr>
                     <td>
                       <Link to={`/candidates/${task.candidate_id}`}>
                         {task.candidate_name ?? '候选人'}
@@ -280,6 +284,19 @@ export function FollowUpsPage() {
                               编辑目标
                             </button>
                           )}
+                        {!TERMINAL_STATUSES.includes(task.status) && (
+                          <button
+                            aria-expanded={generatingTaskId === task.id}
+                            disabled={busyId === task.id}
+                            onClick={() =>
+                              setGeneratingTaskId((current) =>
+                                current === task.id ? null : task.id,
+                              )
+                            }
+                          >
+                            {generatingTaskId === task.id ? '收起草稿' : 'AI 草稿'}
+                          </button>
+                        )}
                         {advanceTarget && (
                           <button
                             disabled={busyId === task.id}
@@ -391,6 +408,18 @@ export function FollowUpsPage() {
                       </div>
                     </td>
                   </tr>
+                  {generatingTaskId === task.id && (
+                    <tr className="generator-row">
+                      <td colSpan={6}>
+                        <DraftGenerator
+                          candidateId={task.candidate_id}
+                          taskId={task.id}
+                          onDone={() => setGeneratingTaskId(null)}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

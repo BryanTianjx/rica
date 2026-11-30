@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { FollowUpsPage } from '../pages/FollowUpsPage';
 import { backend } from '../services/backend';
-import type { FollowUpTaskStatus, ResultType } from '../types';
+import type { Draft, FollowUpTaskStatus, ResultType } from '../types';
 
 // ── Test helpers ───────────────────────────────────────────────────────
 
@@ -304,5 +305,100 @@ describe('FollowUpsPage — 记录结果两步流与备注', () => {
     expect(mockRecord).not.toHaveBeenCalled();
     // 确认条收回
     expect(screen.queryByLabelText(/记录「已发送」的备注/)).not.toBeInTheDocument();
+  });
+});
+
+// ── R2.0 Phase 4：任务级 AI 草稿生成（task_id 关联） ────────────────────
+
+describe('FollowUpsPage — 任务级 AI 草稿生成', () => {
+  function makeDraft(): Draft {
+    return {
+      id: 'draft-1',
+      candidate_id: 'cand-1',
+      task_id: 'task-1',
+      message_type: 'greeting',
+      tone: 'friendly',
+      status: 'generated',
+      objective: null,
+      message_text: '您好，想和您聊聊这个岗位。',
+      alternatives: [],
+      context_references: [],
+      uncertainties: [],
+      warnings: [],
+      validation_status: 'Passed',
+      validation_messages: [],
+      quality_status: null,
+      provider: null,
+      model: 'glm-flash',
+      prompt_version: null,
+      is_edited: false,
+      approved_at: null,
+      copied_at: null,
+      rejected_at: null,
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+      draft_group_id: null,
+      routing_decision_json: null,
+      routing_tier: null,
+      routing_reason: null,
+      cost_cents: null,
+      prompt_tokens: null,
+      completion_tokens: null,
+    };
+  }
+
+  it('AI 草稿按钮展开行内生成器，生成时携带 task_id', async () => {
+    const user = userEvent.setup();
+    await renderPage([makeTask({ status: 'Pending' })]);
+    vi.spyOn(backend.settings, 'getAiEgress').mockResolvedValue({
+      enabled: true,
+      consent_granted: true,
+      provider: 'openai_compatible',
+      model: 'glm-flash',
+      base_url: '',
+      masked_fields: [],
+      include_candidate_name: false,
+      notice: '',
+    });
+    const generateSpy = vi.spyOn(backend.drafts, 'generate').mockResolvedValue(makeDraft());
+    // 终态任务无按钮；Pending 有
+    expect(screen.queryByRole('button', { name: 'AI 草稿' })).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'AI 草稿' }));
+    // 行内生成器出现（egress 同意文案）
+    expect(await screen.findByText(/AI 出网已同意/)).toBeInTheDocument();
+    // 生成区在展开行内（generator-row）
+    expect(document.querySelector('tr.generator-row')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: '生成' }));
+    await waitFor(() =>
+      expect(generateSpy).toHaveBeenCalledWith({
+        candidate_id: 'cand-1',
+        task_id: 'task-1',
+        message_type: 'greeting',
+        tone: 'friendly',
+        user_instruction: undefined,
+      }),
+    );
+    expect(await screen.findByText('您好，想和您聊聊这个岗位。')).toBeInTheDocument();
+    // 再点一次收起
+    await user.click(screen.getByRole('button', { name: '收起草稿' }));
+    expect(document.querySelector('tr.generator-row')).toBeNull();
+  });
+
+  it('出网未同意时生成不可用（如实提示）', async () => {
+    const user = userEvent.setup();
+    await renderPage([makeTask({ status: 'Pending' })]);
+    vi.spyOn(backend.settings, 'getAiEgress').mockResolvedValue({
+      enabled: true,
+      consent_granted: false,
+      provider: 'openai_compatible',
+      model: 'glm-flash',
+      base_url: '',
+      masked_fields: [],
+      include_candidate_name: false,
+      notice: '',
+    });
+    await user.click(screen.getByRole('button', { name: 'AI 草稿' }));
+    expect(await screen.findByText(/AI 出网未同意/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '生成' })).not.toBeInTheDocument();
   });
 });

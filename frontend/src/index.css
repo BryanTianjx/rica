@@ -1155,6 +1155,7 @@ ul.plain li {
 .mt-18 { margin-top: 18px; }
 .mt-20 { margin-top: 20px; }
 .mb-0 { margin-bottom: 0; }
+.mb-4 { margin-bottom: 4px; }
 .mb-8 { margin-bottom: 8px; }
 .mb-10 { margin-bottom: 10px; }
 .mb-12 { margin-bottom: 12px; }
@@ -1790,10 +1791,43 @@ tr.row-selected td:first-child {
   font-weight: 500;
 }
 
+.generator-row td {
+  background: var(--bg-subtle);
+}
+
 /* ── R2.0 Phase 3: Engagement 工作区壳 + 三栏工作流 ──────────────────────── */
 
 .engagement {
   min-width: 0;
+}
+
+/* ── R2.0 Phase 4: AI 成本与预算 ─────────────────────────────────────────── */
+
+.usage-meter-block {
+  max-width: 420px;
+}
+
+.usage-meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-hover);
+}
+
+.usage-meter-fill {
+  height: 100%;
+}
+
+.usage-meter-fill.ok {
+  background: var(--success);
+}
+
+.usage-meter-fill.warning {
+  background: var(--warning);
+}
+
+.usage-meter-fill.exceeded {
+  background: var(--danger);
 }
 
 .engagement-head {
